@@ -1,8 +1,13 @@
-# BMX — assistant personnel holographique
+# BMX — belle femme africaine holographique, assistante personnelle
 
 PWA statique plein écran, sans aucun mot visible sur l'interface : seulement
-l'hologramme de BMX, qui bouge, cligne des yeux, exprime des émotions et
-parle en français avec les lèvres synchronisées (visèmes).
+l'hologramme de BMX, une belle femme africaine lumineuse turquoise et or,
+personnage original dans l'esprit de Gideon dans la série Flash (sans copier
+l'actrice ni le personnage) : visage fin, grands yeux avec cils, lèvres
+pleines, longues tresses perlées, boucles d'oreilles dorées. Elle bouge,
+cligne des yeux, exprime des émotions féminines (sourire, tendresse, joie,
+écoute, réflexion, surprise) et parle en français avec une voix féminine
+belle, tendre et un peu rapide, lèvres synchronisées (visèmes).
 
 ## Gestes
 

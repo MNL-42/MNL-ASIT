@@ -1,5 +1,6 @@
 "use strict";
-/* BMX — assistant personnel holographique de Manassé.
+/* BMX — belle femme africaine holographique, assistante personnelle de Manassé,
+   personnage original dans l'esprit de Gideon (The Flash), sans la copier.
    Interface sans aucun mot visible : gestes et icônes seulement.
    Version statique GitHub : conversation locale, voix et caméra de l'appareil. */
 const $ = (id) => document.getElementById(id);
@@ -72,13 +73,14 @@ function timeline(text) {
 /* ---------- Voix ---------- */
 const synth = window.speechSynthesis || null;
 let voices = [], voice = null, voiceIdx = 0, speaking = false, current = null, queue = [], pace = 1;
-const RATE = 1.04;
+const RATE = 1.09; // tendre, un peu rapide
 function loadVoices() {
   if (!synth) return;
   const all = synth.getVoices();
   voices = all.filter((v) => /^fr/i.test(v.lang));
   const score = (v) => (/fr[-_]FR/i.test(v.lang) ? 2 : 0)
-    + (/amelie|amélie|audrey|marie|denise|hortense|julie|virginie|female|femme|google/i.test(v.name) ? 3 : 0)
+    + (/amelie|amélie|audrey|marie|denise|hortense|julie|virginie|celine|céline|lea|léa|eloise|éloïse|female|femme/i.test(v.name) ? 6 : 0)
+    - (/thomas|paul|henri|male|homme|daniel|nicolas|pierre/i.test(v.name) ? 8 : 0)
     + (/natural|enhanced|premium|neural/i.test(v.name) ? 2 : 0);
   voices.sort((p, q) => score(q) - score(p));
   let saved = null;
@@ -100,7 +102,7 @@ function pump() {
   const u = new SpeechSynthesisUtterance(text);
   u.lang = voice ? voice.lang : "fr-FR";
   if (voice) u.voice = voice;
-  u.rate = RATE; u.pitch = 1.06;
+  u.rate = RATE; u.pitch = 1.16; // voix féminine belle et naturelle
   u.onstart = () => { if (current === item) item.t0 = item.start = performance.now(); };
   u.onboundary = (e) => {
     if (current !== item || item.t0 == null || (e.name && e.name !== "word")) return;
@@ -177,7 +179,7 @@ function capture() {
 
 /* ---------- Protocoles (extensibles avec le temps) ---------- */
 const PROTOCOLS = {
-  "accueil": () => { setEmotion("joy"); speak("Bonjour Manassé. Je suis BMX, ton assistant personnel. Je suis là, en plein écran, rien que pour toi."); },
+  "accueil": () => { setEmotion("joy"); speak("Bonjour Manassé. Je suis BMX, ton assistante personnelle. Je suis là, en plein écran, rien que pour toi."); },
   "camera": () => toggleCamera(),
   "silence": () => { stopSpeech(); stopListening(); setEmotion("neutral"); },
   "whatsapp": () => { speak("J'ouvre WhatsApp, Manassé."); window.open("https://wa.me/243846464895", "_blank", "noopener"); },
@@ -211,7 +213,7 @@ function reply(q) {
   if (/comment (vas|allez|tu vas)|ca va/.test(s)) { setEmotion("joy", 2500); return speak("Je vais très bien, Manassé, surtout quand tu me parles. Et toi, comment vas-tu ?"); }
   if (/heure/.test(s)) return speak(`Il est ${d.getHours()} heures ${d.getMinutes() ? d.getMinutes() : ""}.`);
   if (/date|quel jour/.test(s)) return speak("Nous sommes le " + d.toLocaleDateString("fr-FR", { dateStyle: "full" }) + ".");
-  if (/qui es|ton nom|t appelles|tu t appelles/.test(s)) { setEmotion("tender", 2500); return speak("Je suis BMX, ton assistant personnel holographique. Tu m'as baptisée, et je suis à ton image."); }
+  if (/qui es|ton nom|t appelles|tu t appelles/.test(s)) { setEmotion("tender", 2500); return speak("Je suis BMX, ta belle assistante holographique. Tu m'as baptisée, et je suis à ton image."); }
   if (/camera|regarde|tu me vois|vois moi/.test(s)) return toggleCamera();
   if (/whatsapp/.test(s)) return PROTOCOLS.whatsapp();
   if (/\bmeta\b|facebook|instagram/.test(s)) return PROTOCOLS.meta();
@@ -309,12 +311,14 @@ const particles = Array.from({ length: reduced ? 40 : 130 }, () => ({
 let blinkAt = 1800, last = performance.now();
 
 function facePath(cx, cy, w, h) {
+  // Ovale féminin fin : front doux, pommettes hautes, mâchoire et menton délicats.
   ctx.beginPath();
   ctx.moveTo(cx, cy - h);
-  ctx.bezierCurveTo(cx + w * .82, cy - h, cx + w, cy - h * .35, cx + w * .92, cy + h * .18);
-  ctx.bezierCurveTo(cx + w * .8, cy + h * .68, cx + w * .42, cy + h, cx, cy + h);
-  ctx.bezierCurveTo(cx - w * .42, cy + h, cx - w * .8, cy + h * .68, cx - w * .92, cy + h * .18);
-  ctx.bezierCurveTo(cx - w, cy - h * .35, cx - w * .82, cy - h, cx, cy - h);
+  ctx.bezierCurveTo(cx + w * .74, cy - h, cx + w * .98, cy - h * .42, cx + w * .94, cy - h * .02);
+  ctx.bezierCurveTo(cx + w * .9, cy + h * .34, cx + w * .66, cy + h * .74, cx + w * .34, cy + h * .94);
+  ctx.bezierCurveTo(cx + w * .16, cy + h * 1.02, cx - w * .16, cy + h * 1.02, cx - w * .34, cy + h * .94);
+  ctx.bezierCurveTo(cx - w * .66, cy + h * .74, cx - w * .9, cy + h * .34, cx - w * .94, cy - h * .02);
+  ctx.bezierCurveTo(cx - w * .98, cy - h * .42, cx - w * .74, cy - h, cx, cy - h);
   ctx.closePath();
 }
 
@@ -373,39 +377,41 @@ function draw(now) {
   shoulder.addColorStop(0, "rgba(150,84,44,.85)"); shoulder.addColorStop(1, "rgba(60,32,18,.05)");
   ctx.fillStyle = shoulder;
   ctx.beginPath();
-  ctx.moveTo(cx - S * .34, cy + S * 1.02);
-  ctx.bezierCurveTo(cx - S * 1.35, cy + S * 1.28, cx - S * 1.55, cy + S * 1.9, cx - S * 1.6, H);
+  ctx.moveTo(cx - S * .25, cy + S * .98);
+  ctx.bezierCurveTo(cx - S * 1.12, cy + S * 1.24, cx - S * 1.38, cy + S * 1.9, cx - S * 1.45, H);
   ctx.lineTo(cx + S * 1.6, H);
-  ctx.bezierCurveTo(cx + S * 1.55, cy + S * 1.9, cx + S * 1.35, cy + S * 1.28, cx + S * 0.34, cy + S * 1.02);
-  ctx.bezierCurveTo(cx + S * .18, cy + S * 1.22, cx - S * .18, cy + S * 1.22, cx - S * .34, cy + S * 1.02);
+  ctx.bezierCurveTo(cx + S * 1.38, cy + S * 1.9, cx + S * 1.12, cy + S * 1.24, cx + S * 0.25, cy + S * .98);
+  ctx.bezierCurveTo(cx + S * .13, cy + S * 1.2, cx - S * .13, cy + S * 1.2, cx - S * .25, cy + S * .98);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,196,107,.65)"; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.arc(cx, cy + S * 1.18, S * .42, .25, Math.PI - .25); ctx.stroke(); // collier doré
 
   /* tresses derrière */
   const braid = (side, k) => {
-    const x0 = cx + side * S * (.72 + k * .13), sway = reduced ? 0 : Math.sin(t * 1.2 + k + side) * S * .02;
+    const x0 = cx + side * S * (.68 + k * .115), sway = reduced ? 0 : Math.sin(t * 1.2 + k + side) * S * .02;
     ctx.strokeStyle = k % 2 ? "rgba(38,20,10,.95)" : "rgba(58,32,16,.95)";
-    ctx.lineWidth = S * .085; ctx.lineCap = "round";
+    ctx.lineWidth = S * .068; ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(x0, cy - S * .72);
-    ctx.bezierCurveTo(x0 + side * S * .16, cy - S * .1, x0 + side * S * .1 + sway, cy + S * .65, x0 + sway, cy + S * (1.18 + k * .08));
+    ctx.bezierCurveTo(x0 + side * S * .18, cy - S * .05, x0 + side * S * .12 + sway, cy + S * .8, x0 + sway, cy + S * (1.42 + k * .07));
     ctx.stroke();
-    ctx.fillStyle = k % 2 ? "#5ff0d8" : "#ffc46b";
-    ctx.beginPath(); ctx.arc(x0 + sway, cy + S * (1.2 + k * .08), S * .045, 0, 6.283); ctx.fill();
+    for (let b = 0; b < 3; b++) {
+      ctx.fillStyle = (k + b) % 2 ? "#5ff0d8" : "#ffc46b";
+      ctx.beginPath(); ctx.arc(x0 + sway * (b + 1) / 3 + side * S * .015, cy + S * (.72 + b * .34 + k * .05), S * .036, 0, 6.283); ctx.fill();
+    }
   };
-  for (const side of [-1, 1]) for (let k = 0; k < 3; k++) braid(side, k);
+  for (const side of [-1, 1]) for (let k = 0; k < 4; k++) braid(side, k);
 
   /* visage — tons chauds africains dans la lumière holographique */
   const skin = ctx.createRadialGradient(cx + fx - S * .3, cy - S * .45, S * .2, cx, cy, S * 1.55);
-  skin.addColorStop(0, "rgba(243,178,116,.96)");
-  skin.addColorStop(.45, "rgba(196,116,64,.94)");
-  skin.addColorStop(.8, "rgba(138,78,42,.92)");
-  skin.addColorStop(1, "rgba(94,52,28,.9)");
+  skin.addColorStop(0, "rgba(255,205,152,.97)");
+  skin.addColorStop(.38, "rgba(222,146,88,.95)");
+  skin.addColorStop(.72, "rgba(172,98,56,.94)");
+  skin.addColorStop(1, "rgba(116,64,36,.92)");
   facePath(cx, cy, S * .94, S * 1.18);
   ctx.fillStyle = skin; ctx.fill();
   ctx.save(); facePath(cx, cy, S * .94, S * 1.18); ctx.clip();
-  ctx.fillStyle = "rgba(95,240,216,.10)";
+  ctx.fillStyle = "rgba(95,240,216,.16)";
   for (let y = cy - S * 1.2; y < cy + S * 1.2; y += 7) ctx.fillRect(cx - S, y + ((t * 26) % 7), S * 2, 2);
   const sheen = ctx.createLinearGradient(cx - S, 0, cx + S, 0);
   sheen.addColorStop(0, "rgba(95,240,216,.28)"); sheen.addColorStop(.25, "rgba(95,240,216,0)");
@@ -419,7 +425,21 @@ function draw(now) {
   }
   ctx.restore();
   facePath(cx, cy, S * .94, S * 1.18);
-  ctx.strokeStyle = "rgba(140,250,230,.75)"; ctx.lineWidth = 2.4; ctx.stroke();
+  ctx.strokeStyle = "rgba(140,250,230,.85)"; ctx.lineWidth = 2.4; ctx.stroke();
+  // pommettes lumineuses
+  ctx.strokeStyle = "rgba(255,214,170,.5)"; ctx.lineWidth = S * .022; ctx.lineCap = "round";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(cx + side * S * .34 + fx, cy + S * .2 + fy);
+    ctx.quadraticCurveTo(cx + side * S * .62 + fx, cy + S * .24 + fy, cx + side * S * .76 + fx, cy + S * .4 + fy);
+    ctx.stroke();
+    // boucles d'oreilles dorées
+    ctx.strokeStyle = "rgba(255,196,107,.95)"; ctx.lineWidth = S * .028;
+    ctx.beginPath(); ctx.arc(cx + side * S * .96, cy + S * .34, S * .11, 0, 6.283); ctx.stroke();
+    ctx.fillStyle = "#5ff0d8";
+    ctx.beginPath(); ctx.arc(cx + side * S * .96, cy + S * .47, S * .032, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = "rgba(255,214,170,.5)"; ctx.lineWidth = S * .022;
+  }
 
   /* coiffure : tresses sur le dessus */
   ctx.lineCap = "round";
@@ -433,21 +453,32 @@ function draw(now) {
   }
   ctx.fillStyle = "#ffc46b";
   for (let k = -3; k <= 3; k++) { ctx.beginPath(); ctx.arc(cx + k * S * .2 + fx * .4, cy - S * .5 + Math.abs(k) * S * .05, S * .032, 0, 6.283); ctx.fill(); }
+  // fin diadème holographique turquoise et or
+  ctx.strokeStyle = "rgba(95,240,216,.8)"; ctx.lineWidth = S * .018;
+  ctx.beginPath(); ctx.moveTo(cx - S * .72 + fx * .4, cy - S * .62);
+  ctx.quadraticCurveTo(cx + fx * .4, cy - S * .86, cx + S * .72 + fx * .4, cy - S * .62); ctx.stroke();
+  ctx.fillStyle = "#ffc46b";
+  ctx.beginPath(); ctx.arc(cx + fx * .4, cy - S * .74, S * .045, 0, 6.283); ctx.fill();
 
   /* sourcils */
-  ctx.strokeStyle = "rgba(34,18,9,.95)"; ctx.lineWidth = S * .045;
+  ctx.strokeStyle = "rgba(34,18,9,.95)"; ctx.lineWidth = S * .034;
   for (const side of [-1, 1]) {
     const ex = cx + side * S * .38 + fx, ey = cy - S * .3 + fy - emo.brow * S * .06;
     ctx.beginPath();
     ctx.moveTo(ex - side * S * .2, ey + S * .03 - emo.brow * side * 0);
-    ctx.quadraticCurveTo(ex, ey - S * .09 - emo.brow * S * .03, ex + side * S * .21, ey + S * .015);
+    ctx.quadraticCurveTo(ex, ey - S * .12 - emo.brow * S * .03, ex + side * S * .22, ey + S * .005);
     ctx.stroke();
   }
   /* yeux */
   const eyeOpen = clamp(emo.eye * (1 - blink), .03, 1.35);
   for (const side of [-1, 1]) {
     const ex = cx + side * S * .38 + fx, ey = cy - S * .1 + fy;
-    const ew = S * .185, eh = S * .105 * eyeOpen;
+    const ew = S * .2, eh = S * .12 * eyeOpen;
+    // fard turquoise et or, esprit Gideon
+    const shadow = ctx.createRadialGradient(ex, ey - eh, 2, ex, ey - eh, ew * 1.15);
+    shadow.addColorStop(0, "rgba(95,240,216,.42)"); shadow.addColorStop(.65, "rgba(255,196,107,.18)"); shadow.addColorStop(1, "rgba(95,240,216,0)");
+    ctx.fillStyle = shadow;
+    ctx.beginPath(); ctx.ellipse(ex, ey - eh * .85, ew * 1.08, eh * 1.05, side * -.12, 0, 6.283); ctx.fill();
     ctx.beginPath();
     ctx.moveTo(ex - ew, ey);
     ctx.quadraticCurveTo(ex, ey - eh * 1.5, ex + ew, ey);
@@ -463,26 +494,33 @@ function draw(now) {
     ctx.fillStyle = "#0a0502"; ctx.beginPath(); ctx.arc(gx, gy, S * .034, 0, 6.283); ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,.95)"; ctx.beginPath(); ctx.arc(gx - S * .025, gy - S * .028, S * .016, 0, 6.283); ctx.fill();
     ctx.restore();
-    ctx.strokeStyle = "rgba(30,16,8,.9)"; ctx.lineWidth = S * .028;
+    ctx.strokeStyle = "rgba(30,16,8,.95)"; ctx.lineWidth = S * .032;
     ctx.beginPath(); ctx.moveTo(ex - ew, ey); ctx.quadraticCurveTo(ex, ey - eh * 1.55, ex + ew, ey); ctx.stroke();
+    // longs cils
+    ctx.lineWidth = S * .016;
+    for (let l = -3; l <= 3; l++) {
+      const lx = ex + l * ew * .26, ly = ey - eh * (1.42 - Math.abs(l) * .16);
+      ctx.beginPath(); ctx.moveTo(lx, ly);
+      ctx.lineTo(lx + l * S * .012, ly - S * (.055 - Math.abs(l) * .006)); ctx.stroke();
+    }
   }
   /* nez */
-  ctx.strokeStyle = "rgba(110,58,30,.85)"; ctx.lineWidth = S * .032;
+  ctx.strokeStyle = "rgba(110,58,30,.8)"; ctx.lineWidth = S * .026;
   ctx.beginPath();
   ctx.moveTo(cx + fx * .9, cy + S * .02 + fy);
   ctx.quadraticCurveTo(cx + fx * .9 - S * .045, cy + S * .3 + fy, cx + fx * .9 - S * .085, cy + S * .38 + fy);
   ctx.stroke();
   ctx.fillStyle = "rgba(70,36,18,.8)";
-  for (const side of [-1, 1]) { ctx.beginPath(); ctx.ellipse(cx + fx * .9 + side * S * .085, cy + S * .4 + fy, S * .032, S * .02, side * .4, 0, 6.283); ctx.fill(); }
+  for (const side of [-1, 1]) { ctx.beginPath(); ctx.ellipse(cx + fx * .9 + side * S * .078, cy + S * .4 + fy, S * .027, S * .017, side * .4, 0, 6.283); ctx.fill(); }
   ctx.strokeStyle = "rgba(255,205,150,.5)"; ctx.lineWidth = S * .02;
   ctx.beginPath(); ctx.moveTo(cx + fx * .9 + S * .02, cy + S * .05 + fy); ctx.lineTo(cx + fx * .9 + S * .015, cy + S * .32 + fy); ctx.stroke();
 
   /* bouche pleine, lèvres synchronisées */
   const mx = cx + fx * .85, my = cy + S * .68 + fy;
   const smileLift = emo.smile * S * .055;
-  const mw = S * .3 * (1 + mouth.wide * .22 - mouth.round * .38 + emo.smile * .12);
+  const mw = S * .325 * (1 + mouth.wide * .22 - mouth.round * .38 + emo.smile * .12);
   const openH = mouth.open * S * .21 * (1 - mouth.press * .92) + (emotion === "surprise" ? S * .07 : 0);
-  const lipT = S * .052 * (1 - mouth.press * .35);
+  const lipT = S * .062 * (1 - mouth.press * .35);
   /* intérieur */
   if (openH > S * .012) {
     ctx.beginPath();
@@ -506,15 +544,15 @@ function draw(now) {
   ctx.quadraticCurveTo(mx + mw * .45, my - lipT * 1.7, mx + mw, my - smileLift * .4);
   ctx.quadraticCurveTo(mx, my + lipT * .25, mx - mw, my - smileLift * .4);
   ctx.closePath();
-  ctx.fillStyle = "rgba(150,62,48,.96)"; ctx.fill();
+  ctx.fillStyle = "rgba(176,74,76,.97)"; ctx.fill();
   /* lèvre inférieure */
   ctx.beginPath();
   ctx.moveTo(mx - mw, my - smileLift * .4 + openH * .55);
   ctx.quadraticCurveTo(mx, my + openH + lipT * 2.1, mx + mw, my - smileLift * .4 + openH * .55);
   ctx.quadraticCurveTo(mx, my + openH + lipT * .35, mx - mw, my - smileLift * .4 + openH * .55);
   ctx.closePath();
-  ctx.fillStyle = "rgba(178,84,62,.96)"; ctx.fill();
-  ctx.strokeStyle = "rgba(255,190,150,.55)"; ctx.lineWidth = S * .016;
+  ctx.fillStyle = "rgba(214,112,92,.97)"; ctx.fill();
+  ctx.strokeStyle = "rgba(255,220,200,.85)"; ctx.lineWidth = S * .02;
   ctx.beginPath(); ctx.moveTo(mx - mw * .5, my + openH + lipT * 1.25); ctx.quadraticCurveTo(mx, my + openH + lipT * 1.7, mx + mw * .5, my + openH + lipT * 1.25); ctx.stroke();
   /* fossettes du sourire */
   if (emo.smile > .45) {
