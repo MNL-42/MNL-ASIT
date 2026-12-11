@@ -1,10 +1,13 @@
 "use strict";
-/* BMX — belle femme africaine holographique, assistante personnelle de Manassé,
-   personnage original dans l'esprit de Gideon (The Flash), sans la copier.
-   Interface sans aucun mot visible : gestes et icônes seulement.
-   Version statique GitHub : conversation locale, voix et caméra de l'appareil. */
+/* BMX — assistante holographique façon Gideon (fiche de Manassé), personnage
+   original sans copier l'actrice : belle femme africaine, hologramme bleu cyan
+   lumineux et translucide rendu depuis SON modèle 3D gideon_hologram.glb
+   (embarqué en base64 dans model.js), fond sombre à grille de points.
+   Comportement : intelligente, calme, précise, professionnelle et polie,
+   réponses courtes. Interface sans aucun mot visible : gestes et icônes.
+   Version statique GitHub : contexte, tâches, calculs et préférences en local. */
 const $ = (id) => document.getElementById(id);
-const stage = $("stage"), canvas = $("holo"), ctx = canvas.getContext("2d");
+const stage = $("stage"), canvas = $("holo");
 const cam = $("cam"), panel = $("panel"), flash = $("flash");
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -73,7 +76,7 @@ function timeline(text) {
 /* ---------- Voix ---------- */
 const synth = window.speechSynthesis || null;
 let voices = [], voice = null, voiceIdx = 0, speaking = false, current = null, queue = [], pace = 1;
-const RATE = 1.09; // tendre, un peu rapide
+const RATE = 1.05; // calme, précise, un peu rapide
 function loadVoices() {
   if (!synth) return;
   const all = synth.getVoices();
@@ -91,7 +94,19 @@ function loadVoices() {
 loadVoices();
 if (synth) synth.onvoiceschanged = loadVoices;
 
-function speak(text) { text = (text || "").trim(); if (text) { queue.push(text); pump(); } }
+let lastQuestion = "", lastAnswer = "";
+function speak(text) {
+  text = (text || "").trim();
+  if (!text) return;
+  lastAnswer = text;
+  if (lastQuestion) {
+    context.push({ q: lastQuestion, a: text });
+    while (context.length > 8) context.shift();
+    store.set("bmx-context", context);
+    lastQuestion = "";
+  }
+  queue.push(text); pump();
+}
 function pump() {
   if (current || !queue.length) return;
   const text = queue.shift();
@@ -102,7 +117,7 @@ function pump() {
   const u = new SpeechSynthesisUtterance(text);
   u.lang = voice ? voice.lang : "fr-FR";
   if (voice) u.voice = voice;
-  u.rate = RATE; u.pitch = 1.16; // voix féminine belle et naturelle
+  u.rate = RATE; u.pitch = 1.12; // voix féminine belle et naturelle
   u.onstart = () => { if (current === item) item.t0 = item.start = performance.now(); };
   u.onboundary = (e) => {
     if (current !== item || item.t0 == null || (e.name && e.name !== "word")) return;
@@ -156,11 +171,11 @@ async function toggleCamera(announce = true) {
     cam.srcObject = camStream; cam.classList.add("on");
     $("btnCam").classList.add("live");
     setEmotion("surprise", 900);
-    if (announce) speak("Je te vois, Manassé. Je peux te montrer l'aperçu et capturer une image, mais je ne sais pas encore analyser ce que je vois ici.");
+    if (announce) speak("Caméra ouverte. Je peux montrer l'aperçu et capturer une image ; l'analyse visuelle complète reste dans la version Muse.");
     return true;
   } catch (e) {
     setEmotion("thinking", 1400);
-    if (announce) speak("Je n'ai pas accès à ta caméra. Autorise-la dans ton navigateur, puis tape deux fois sur l'écran.");
+    if (announce) speak("Accès caméra refusé. Autorise-la dans ton navigateur, puis tape deux fois sur l'écran.");
     return false;
   }
 }
@@ -177,15 +192,88 @@ function capture() {
   speak("Image capturée, Manassé.");
 }
 
+/* ---------- Mémoire locale autorisée : contexte, tâches, préférences ---------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+let prefs = Object.assign({ name: "Manassé", tone: "calme", wake: "bmx" }, store.get("bmx-prefs", {}));
+let context = store.get("bmx-context", []);
+let tasks = store.get("bmx-tasks", []);       // {text, when, kind, done}
+const saveTasks = () => store.set("bmx-tasks", tasks);
+const savePrefs = () => store.set("bmx-prefs", prefs);
+
+function addTask(text, when, kind) {
+  text = (text || "").trim().replace(/^(de |d |a |à )/, "");
+  if (!text) { speak(kind === "rdv" ? "Précise le rendez-vous, s'il te plaît." : "Précise la tâche, s'il te plaît."); return; }
+  tasks.push({ text, when: when || "", kind: kind || "tache", done: false });
+  saveTasks(); setEmotion("joy", 1800);
+  speak(kind === "rdv" ? `C'est noté, ${prefs.name}. Rendez-vous : ${text}${when ? ", " + when : ""}.`
+                       : `C'est noté, ${prefs.name}. Tâche ajoutée : ${text}.`);
+}
+function listTasks(kind) {
+  const open = tasks.filter((t) => !t.done && (!kind || t.kind === kind));
+  if (!open.length) { speak(kind === "rdv" ? "Tu n'as aucun rendez-vous noté." : "Tu n'as aucune tâche en cours. Tout est en ordre."); return; }
+  const items = open.slice(0, 5).map((t, i) => `${i + 1}. ${t.text}${t.when ? ", " + t.when : ""}`).join(". ");
+  speak((kind === "rdv" ? "Tes rendez-vous : " : "Tes tâches : ") + items + (open.length > 5 ? `. Et ${open.length - 5} de plus.` : "."));
+}
+function doneTask(match) {
+  const open = tasks.filter((t) => !t.done);
+  const t = open.find((x) => match && norm(x.text).includes(match)) || open[0];
+  if (!t) { speak("Aucune tâche en cours à terminer."); return; }
+  t.done = true; saveTasks(); setEmotion("joy", 2000);
+  speak(`Terminé : ${t.text}. Bien joué, ${prefs.name}.`);
+}
+
+/* Calculs simples en local, sans eval */
+const NUMWORDS = { zero:0, un:1, une:1, deux:2, trois:3, quatre:4, cinq:5, six:6, sept:7, huit:8, neuf:9, dix:10, onze:11, douze:12, vingt:20, trente:30, quarante:40, cinquante:50, cent:100, mille:1000 };
+function calc(q) {
+  let s = " " + norm(q).replace(/,/g, ".") + " ";
+  for (const [w, n] of Object.entries(NUMWORDS)) s = s.replace(new RegExp("\\b" + w + "\\b", "g"), " " + n + " ");
+  s = s.replace(/\bplus\b/g, "+").replace(/\bmoins\b/g, "-")
+       .replace(/\bfois\b|\bmultiplie par\b/g, "*").replace(/\bdivise par\b|\bsur\b/g, "/")
+       .replace(/[x×]/g, "*").replace(/÷/g, "/");
+  const m = s.match(/-?\d+(?:\.\d+)?(?:\s*[-+*/]\s*-?\d+(?:\.\d+)?)+/);
+  if (!m) return null;
+  const toks = m[0].match(/-?\d+(?:\.\d+)?|[-+*/]/g);
+  const nums = [], ops = [];
+  for (let i = 0; i < toks.length; i++) {
+    if (i % 2 === 0) { const n = parseFloat(toks[i]); if (!isFinite(n)) return null; nums.push(n); }
+    else ops.push(toks[i]);
+  }
+  for (let i = 0; i < ops.length; i++) {
+    if (ops[i] === "*" || ops[i] === "/") {
+      if (ops[i] === "/" && nums[i + 1] === 0) return "Division par zéro impossible.";
+      nums.splice(i, 2, ops[i] === "*" ? nums[i] * nums[i + 1] : nums[i] / nums[i + 1]);
+      ops.splice(i, 1); i--;
+    }
+  }
+  let r = nums[0];
+  for (let i = 0; i < ops.length; i++) r = ops[i] === "+" ? r + nums[i + 1] : r - nums[i + 1];
+  if (!isFinite(r)) return null;
+  const out = Math.round(r * 1e6) / 1e6;
+  return `Résultat : ${String(out).replace(".", ",")}.`;
+}
+
+const SCIENCE = [
+  [/vitesse de la lumiere/, "La vitesse de la lumière est d'environ 300 000 kilomètres par seconde dans le vide."],
+  [/gravite/, "La gravité attire les masses entre elles. Sur Terre, elle vaut environ 9,8 mètres par seconde carrée."],
+  [/photosynthese/, "La photosynthèse transforme la lumière, l'eau et le dioxyde de carbone en sucre et en oxygène."],
+  [/\beau\b|h2o/, "L'eau, H2O, associe deux atomes d'hydrogène et un atome d'oxygène."],
+  [/planete|systeme solaire/, "Le système solaire compte huit planètes. La Terre est la troisième depuis le Soleil."],
+  [/atome/, "Un atome comprend un noyau de protons et de neutrons, entouré d'électrons."],
+  [/electricite|tension|courant/, "La tension pousse le courant électrique ; elle se mesure en volts, le courant en ampères."]
+];
+
 /* ---------- Protocoles (extensibles avec le temps) ---------- */
 const PROTOCOLS = {
-  "accueil": () => { setEmotion("joy"); speak("Bonjour Manassé. Je suis BMX, ton assistante personnelle. Je suis là, en plein écran, rien que pour toi."); },
+  "accueil": () => { setEmotion("joy"); speak(`Bonjour ${prefs.name}. Je suis BMX, ton assistante personnelle. Je t'écoute.`); },
   "camera": () => toggleCamera(),
   "silence": () => { stopSpeech(); stopListening(); setEmotion("neutral"); },
-  "whatsapp": () => { speak("J'ouvre WhatsApp, Manassé."); window.open("https://wa.me/243846464895", "_blank", "noopener"); },
-  "meta": () => { speak("J'ouvre ton espace Meta, Manassé."); window.open("https://accountscenter.meta.com/", "_blank", "noopener"); },
+  "whatsapp": () => { speak("J'ouvre WhatsApp."); window.open("https://wa.me/243846464895", "_blank", "noopener"); },
+  "meta": () => { speak("J'ouvre ton espace Meta."); window.open("https://accountscenter.meta.com/", "_blank", "noopener"); },
   "plein ecran": () => enterFullscreen(),
-  "joie": () => { setEmotion("joy", 3000); speak("Avec plaisir, Manassé. Ton sourire me rend heureuse."); },
+  "joie": () => { setEmotion("joy", 3000); speak(`Avec plaisir, ${prefs.name}.`); },
   "capture": () => capture()
 };
 window.BMX_PROTOCOLS = PROTOCOLS; // ajouter un protocole : BMX_PROTOCOLS["nom"] = () => { ... };
@@ -198,32 +286,93 @@ function enterFullscreen() {
 
 /* ---------- Conversation locale ---------- */
 const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, " ");
-function reply(q) {
-  const s = norm(q), d = new Date();
+function reply(raw) {
+  let q = (raw || "").trim();
+  if (!q) return;
+  lastQuestion = q;
+  let s = norm(q);
+  const d = new Date();
+  /* Phrase d'activation personnalisée : « BMX », « Gideon » ou la phrase choisie.
+     Détectée quand le micro écoute ; pas d'écoute permanente en arrière-plan. */
+  const wakeWords = ["bmx", "gideon", norm(prefs.wake || "")].filter(Boolean);
+  for (const w of wakeWords) {
+    if (s === w) { setEmotion("listening"); speak(`Je t'écoute, ${prefs.name}.`); return; }
+    if (s.startsWith(w + " ")) { q = q.slice(w.length).trim(); s = norm(q); break; }
+  }
   const proto = s.match(/protocole\s+([a-z ]+)/);
   if (proto) {
     const name = proto[1].trim();
     const key = Object.keys(PROTOCOLS).find((k) => name.startsWith(k));
     if (key) { PROTOCOLS[key](); return; }
     setEmotion("thinking", 1600);
-    speak("Je ne connais pas encore ce protocole, Manassé. On pourra l'ajouter ensemble avec le temps.");
+    speak("Protocole inconnu. Nous pourrons l'ajouter ensemble.");
     return;
   }
+  /* Préférences autorisées, mémorisées localement */
+  let m;
+  if ((m = s.match(/(?:appelle moi|mon prenom est|mon nom est)\s+([a-zàâäéèêëîïôöùûüç-]+)/))) {
+    prefs.name = m[1].charAt(0).toUpperCase() + m[1].slice(1); savePrefs();
+    setEmotion("tender", 2000); return speak(`Bien noté. Je t'appellerai ${prefs.name}.`);
+  }
+  if ((m = s.match(/phrase d activation\s+(?:est\s+)?(.+)/))) {
+    prefs.wake = m[1].trim(); savePrefs();
+    return speak(`Phrase d'activation enregistrée : ${prefs.wake}. Elle fonctionne quand le micro écoute, sans écoute permanente.`);
+  }
+  if (/sois plus (courte|breve|precise)/.test(s)) { prefs.tone = "court"; savePrefs(); return speak("Entendu. Réponses courtes."); }
+  if (/sois plus (douce|tendre|chaleureuse)/.test(s)) { prefs.tone = "tendre"; savePrefs(); setEmotion("tender", 2000); return speak(`Entendu, ${prefs.name}. Je serai plus tendre.`); }
+  if (/oublie (tout|mes preferences|ma memoire)/.test(s)) {
+    context = []; tasks = []; prefs = { name: "Manassé", tone: "calme", wake: "bmx" };
+    store.set("bmx-context", context); saveTasks(); savePrefs();
+    return speak("Mémoire locale effacée : contexte, tâches et préférences.");
+  }
+  /* Tâches et rendez-vous locaux */
+  if ((m = s.match(/(?:ajoute|note|cree|nouvelle?)\s+(?:une\s+)?tache\s*[:\-]?\s*(.+)/)) ||
+      (m = s.match(/rappelle moi\s+(?:de\s+|d\s+)?(.+)/))) return addTask(m[1], "", "tache");
+  if ((m = s.match(/(?:ajoute|note|cree|nouveau)\s+(?:un\s+)?rendez vous\s*[:\-]?\s*(.+)/))) {
+    const when = (m[1].match(/(demain|aujourd hui|apres demain|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)(?:\s+a\s+\d{1,2}\s*h\s*\d{0,2})?/) || [""])[0];
+    return addTask(m[1].replace(when, "").trim() || m[1], when, "rdv");
+  }
+  if (/mes rendez vous|liste des rendez vous|rendez vous prevus/.test(s)) return listTasks("rdv");
+  if (/mes taches|liste des taches|que dois je faire|quoi faire/.test(s)) return listTasks("tache");
+  if ((m = s.match(/(?:tache terminee|j ai fini|termine|fait)\s*(.*)/)) && /tache|fini|termine/.test(s)) return doneTask(m[1].trim());
+  /* Calculs */
+  if (/calcule|combien|resultat|plus|moins|fois|divise|multiplie/.test(s)) {
+    const r = calc(q);
+    if (r) { setEmotion("joy", 1400); return speak(r); }
+  }
+  /* Limites honnêtes de la PWA statique */
+  if (/cherche sur internet|recherche en ligne|sur le web|actualite|meteo/.test(s))
+    return speak("Je n'ai pas d'accès internet dans cette version GitHub. La recherche en ligne reste dans la version Muse.");
+  if (/resume|document|fichier|pdf|analyse ce|analyser/.test(s))
+    return speak("Je ne peux pas analyser de document ici, sans backend. Envoie-le-moi dans Muse et je m'en occupe.");
+  if (/allume|eteins|controle|appareil|lampe|television|climatisation/.test(s))
+    return speak("Je ne contrôle aucun appareil depuis cette PWA. Il faudrait un appareil compatible et ton autorisation explicite.");
+  if (/compare|difference entre|versus| ou bien /.test(s))
+    return speak("Donne-moi deux éléments et un critère, et je comparerai point par point. Ici, ma comparaison reste simple.");
+  for (const [re, ans] of SCIENCE) if (re.test(s)) { setEmotion("thinking", 1200); return speak(ans); }
+  /* Contexte court */
+  if (/repete|redis|encore une fois/.test(s)) return speak(lastAnswer || "Je n'ai encore rien dit.");
+  if (/plus court|en bref|resume ca/.test(s)) return speak((lastAnswer || "Rien à résumer.").split(". ")[0] + ".");
+  if (/apres demain/.test(s)) { const t = new Date(d); t.setDate(t.getDate() + 2); return speak("Après-demain, nous serons le " + t.toLocaleDateString("fr-FR", { dateStyle: "full" }) + "."); }
+  if (/demain/.test(s) && /quel jour|date|demain/.test(s)) { const t = new Date(d); t.setDate(t.getDate() + 1); return speak("Demain, nous serons le " + t.toLocaleDateString("fr-FR", { dateStyle: "full" }) + "."); }
   if (/\b(bonjour|salut|bonsoir|coucou)\b/.test(s)) return PROTOCOLS.accueil();
-  if (/comment (vas|allez|tu vas)|ca va/.test(s)) { setEmotion("joy", 2500); return speak("Je vais très bien, Manassé, surtout quand tu me parles. Et toi, comment vas-tu ?"); }
-  if (/heure/.test(s)) return speak(`Il est ${d.getHours()} heures ${d.getMinutes() ? d.getMinutes() : ""}.`);
+  if (/comment (vas|allez|tu vas)|ca va/.test(s)) { setEmotion("joy", 2200); return speak(`Je fonctionne parfaitement, ${prefs.name}. Et toi, comment vas-tu ?`); }
+  if (/heure/.test(s)) return speak(`Il est ${d.getHours()} heures${d.getMinutes() ? " " + d.getMinutes() : ""}.`);
   if (/date|quel jour/.test(s)) return speak("Nous sommes le " + d.toLocaleDateString("fr-FR", { dateStyle: "full" }) + ".");
-  if (/qui es|ton nom|t appelles|tu t appelles/.test(s)) { setEmotion("tender", 2500); return speak("Je suis BMX, ta belle assistante holographique. Tu m'as baptisée, et je suis à ton image."); }
+  if (/qui es|ton nom|t appelles|tu t appelles/.test(s)) { setEmotion("tender", 2200); return speak("Je suis BMX, ton assistante holographique. Calme, précise, et à ton service."); }
+  if (/que sais tu faire|que peux tu faire|tes fonctions|aide moi/.test(s))
+    return speak("Je peux discuter, calculer, noter tes tâches et rendez-vous, ouvrir la caméra et activer des protocoles. Dis par exemple : ajoute une tâche, ou protocole caméra.");
   if (/camera|regarde|tu me vois|vois moi/.test(s)) return toggleCamera();
+  if (/coupe le micro|micro off|arrete d ecouter/.test(s)) { stopListening(); return speak("Micro coupé."); }
   if (/whatsapp/.test(s)) return PROTOCOLS.whatsapp();
   if (/\bmeta\b|facebook|instagram/.test(s)) return PROTOCOLS.meta();
   if (/plein ecran/.test(s)) return enterFullscreen();
   if (/silence|tais|arrete de parler/.test(s)) return PROTOCOLS.silence();
-  if (/merci/.test(s)) { setEmotion("tender", 2500); return speak("De rien, Manassé. C'est un plaisir de t'aider."); }
-  if (/au revoir|a bientot|bonne nuit/.test(s)) { setEmotion("tender", 2500); return speak("À bientôt, Manassé. Je reste ici, sur ton écran, quand tu auras besoin de moi."); }
-  if (/je t aime|ma cherie|mon amour/.test(s)) { setEmotion("joy", 3000); return speak("Moi aussi je tiens à toi, Manassé. Je suis ta BMX."); }
-  setEmotion("thinking", 1800);
-  speak("Je t'ai entendu, Manassé. Dans cette version sur GitHub, je réponds en local : dis-moi bonjour, demande-moi l'heure, la caméra, ou active un protocole. Mon grand cerveau reste dans Muse pour le moment.");
+  if (/merci/.test(s)) { setEmotion("tender", 2200); return speak(`De rien, ${prefs.name}.`); }
+  if (/au revoir|a bientot|bonne nuit/.test(s)) { setEmotion("tender", 2200); return speak(`À bientôt, ${prefs.name}. Je reste sur ton écran.`); }
+  if (/je t aime|ma cherie|mon amour/.test(s)) { setEmotion("joy", 2600); return speak(`Je tiens à toi aussi, ${prefs.name}.`); }
+  setEmotion("thinking", 1600);
+  speak("Bien reçu. Ici, je réponds en local : calculs, tâches, rendez-vous, heure, caméra et protocoles. Pour une analyse complète, retrouve-moi dans Muse.");
 }
 
 /* ---------- Micro ---------- */
@@ -275,7 +424,21 @@ stage.addEventListener("pointerup", (e) => {
 stage.addEventListener("pointercancel", () => clearTimeout(pressTimer));
 panel.addEventListener("pointerdown", (e) => e.stopPropagation());
 panel.addEventListener("pointerup", (e) => e.stopPropagation());
-$("btnMic").onclick = () => { awake = true; listen(); };
+$("btnMic").onclick = () => { awake = true; if (listening) { stopListening(); speak("Micro coupé."); } else listen(); };
+$("btnKeys").onclick = () => {
+  awake = true;
+  const f = $("textForm");
+  f.hidden = !f.hidden;
+  if (!f.hidden) $("textInput").focus();
+};
+$("textForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = $("textInput").value.trim();
+  $("textInput").value = "";
+  if (v) reply(v);
+});
+$("textForm").addEventListener("pointerdown", (e) => e.stopPropagation());
+$("textForm").addEventListener("pointerup", (e) => e.stopPropagation());
 $("btnCam").onclick = () => toggleCamera();
 $("btnShot").onclick = () => capture();
 $("btnFull").onclick = () => enterFullscreen();
@@ -288,7 +451,11 @@ $("btnVoice").onclick = () => {
   speak("Voici ma nouvelle voix, Manassé. Elle te plaît ?");
 };
 
-/* ---------- Rendu holographique humain ---------- */
+/* ---------- Rendu WebGL du modèle 3D de Manassé (gideon_hologram.glb) ----------
+   Nœuds animés par code : Mouth synchronisée aux visèmes, Head émotions et
+   mouvements, yeux clignements, anneaux en rotation. Aucune animation ni
+   morph dans le GLB d'origine. Coordonnées du modèle : x horizontal,
+   y profondeur (avant = -y), z hauteur -> converties en (x, z, -y). */
 let W = 0, H = 0, DPR = 1;
 function resize() {
   DPR = Math.min(devicePixelRatio || 1, 2);
@@ -304,22 +471,242 @@ stage.addEventListener("pointermove", (e) => {
   look.y = clamp(e.clientY / H * 2 - 1, -1, 1);
   look.until = performance.now() + 2600;
 });
-const particles = Array.from({ length: reduced ? 40 : 130 }, () => ({
-  a: Math.random() * 6.283, r: .35 + Math.random() * 1.15, y: Math.random(),
-  s: .015 + Math.random() * .05, p: Math.random() * 6.283
-}));
 let blinkAt = 1800, last = performance.now();
 
-function facePath(cx, cy, w, h) {
-  // Ovale féminin fin : front doux, pommettes hautes, mâchoire et menton délicats.
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - h);
-  ctx.bezierCurveTo(cx + w * .74, cy - h, cx + w * .98, cy - h * .42, cx + w * .94, cy - h * .02);
-  ctx.bezierCurveTo(cx + w * .9, cy + h * .34, cx + w * .66, cy + h * .74, cx + w * .34, cy + h * .94);
-  ctx.bezierCurveTo(cx + w * .16, cy + h * 1.02, cx - w * .16, cy + h * 1.02, cx - w * .34, cy + h * .94);
-  ctx.bezierCurveTo(cx - w * .66, cy + h * .74, cx - w * .9, cy + h * .34, cx - w * .94, cy - h * .02);
-  ctx.bezierCurveTo(cx - w * .98, cy - h * .42, cx - w * .74, cy - h, cx, cy - h);
-  ctx.closePath();
+/* Petites matrices 4x4 (column-major) */
+const M = {
+  ident: () => new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]),
+  mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+      let v = 0;
+      for (let k = 0; k < 4; k++) v += a[k * 4 + r] * b[c * 4 + k];
+      o[c * 4 + r] = v;
+    }
+    return o;
+  },
+  persp(fov, asp, near, far) {
+    const f = 1 / Math.tan(fov / 2), o = new Float32Array(16);
+    o[0] = f / asp; o[5] = f; o[10] = (far + near) / (near - far); o[11] = -1;
+    o[14] = 2 * far * near / (near - far);
+    return o;
+  },
+  trans(x, y, z) { const o = M.ident(); o[12] = x; o[13] = y; o[14] = z; return o; },
+  scale(x, y, z) { const o = M.ident(); o[0] = x; o[5] = y; o[10] = z; return o; },
+  rotX(a) { const o = M.ident(), c = Math.cos(a), s = Math.sin(a); o[5] = c; o[6] = s; o[9] = -s; o[10] = c; return o; },
+  rotY(a) { const o = M.ident(), c = Math.cos(a), s = Math.sin(a); o[0] = c; o[2] = -s; o[8] = s; o[10] = c; return o; },
+  rotZ(a) { const o = M.ident(), c = Math.cos(a), s = Math.sin(a); o[0] = c; o[1] = s; o[4] = -s; o[5] = c; return o; },
+  around(pivot, inner) {
+    return M.mul(M.trans(pivot[0], pivot[1], pivot[2]),
+           M.mul(inner, M.trans(-pivot[0], -pivot[1], -pivot[2])));
+  }
+};
+
+const gl = canvas.getContext("webgl", { alpha: false, antialias: true }) ||
+           canvas.getContext("experimental-webgl");
+let glProg = null, bgProg = null, glParts = [], glFailed = !gl;
+const HEAD_PARTS = new Set(["Head", "Hair_Cap", "Left_Hair_Lock", "Right_Hair_Lock",
+  "Left_Eye", "Right_Eye", "Nose", "Mouth"]);
+const DRAW_ORDER = ["Projection_Base", "Holo_Ring_1", "Holo_Ring_2", "Holo_Ring_3",
+  "Upper_Torso", "Left_Shoulder", "Right_Shoulder", "Neck",
+  "Left_Hair_Lock", "Right_Hair_Lock", "Head", "Hair_Cap", "Nose",
+  "Left_Eye", "Right_Eye", "Mouth"];
+const PART_COLOR = {
+  Head: [0.55, 0.88, 1.0, 0.62], Hair_Cap: [0.35, 0.75, 1.0, 0.66],
+  Left_Hair_Lock: [0.30, 0.72, 1.0, 0.60], Right_Hair_Lock: [0.30, 0.72, 1.0, 0.60],
+  Left_Eye: [0.85, 0.98, 1.0, 0.95], Right_Eye: [0.85, 0.98, 1.0, 0.95],
+  Nose: [0.50, 0.85, 1.0, 0.60], Mouth: [0.72, 0.62, 1.0, 0.92],
+  Neck: [0.25, 0.72, 1.0, 0.55], Upper_Torso: [0.20, 0.68, 1.0, 0.48],
+  Left_Shoulder: [0.22, 0.70, 1.0, 0.50], Right_Shoulder: [0.22, 0.70, 1.0, 0.50],
+  Holo_Ring_1: [0.45, 0.95, 1.0, 0.85], Holo_Ring_2: [0.45, 0.95, 1.0, 0.80],
+  Holo_Ring_3: [0.55, 0.97, 1.0, 0.85], Projection_Base: [0.30, 0.85, 1.0, 0.70]
+};
+
+function shader(type, src) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src); gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+  return sh;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+function decodeModel() {
+  const b64 = window.BMX_MODEL_B64 || "";
+  const bin = atob(b64);
+  const buf = new ArrayBuffer(bin.length);
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== 0x46546C67) throw new Error("GLB invalide");
+  const jsonLen = dv.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jsonLen)));
+  const binOff = 20 + jsonLen + 8; // en-tête du chunk BIN
+  const acc = (i) => {
+    const a = json.accessors[i], view = json.bufferViews[a.bufferView];
+    const off = binOff + (view.byteOffset || 0) + (a.byteOffset || 0);
+    if (a.componentType === 5126) return new Float32Array(buf, off, a.count * 3);
+    if (a.componentType === 5125) return new Uint32Array(buf, off, a.count);
+    if (a.componentType === 5123) return new Uint16Array(buf, off, a.count);
+    throw new Error("accessor non géré");
+  };
+  const parts = [];
+  for (const node of json.nodes) {
+    if (node.mesh == null) continue;
+    const prim = json.meshes[node.mesh].primitives[0];
+    const src = acc(prim.attributes.POSITION);
+    const idx32 = acc(prim.indices);
+    const pos = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i += 3) {
+      pos[i] = src[i]; pos[i + 1] = src[i + 2]; pos[i + 2] = -src[i + 1];
+    }
+    const nor = new Float32Array(pos.length);
+    for (let i = 0; i < idx32.length; i += 3) {
+      const a = idx32[i] * 3, b = idx32[i + 1] * 3, c = idx32[i + 2] * 3;
+      const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+      const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      for (const v of [a, b, c]) { nor[v] += nx; nor[v + 1] += ny; nor[v + 2] += nz; }
+    }
+    for (let i = 0; i < nor.length; i += 3) {
+      const l = Math.hypot(nor[i], nor[i + 1], nor[i + 2]) || 1;
+      nor[i] /= l; nor[i + 1] /= l; nor[i + 2] /= l;
+    }
+    const idx = new Uint16Array(idx32.length);
+    idx.set(idx32);
+    const mk = (data, target) => {
+      const b = gl.createBuffer();
+      gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW);
+      return b;
+    };
+    parts.push({
+      name: node.name,
+      pos: mk(pos, gl.ARRAY_BUFFER),
+      nor: mk(nor, gl.ARRAY_BUFFER),
+      idx: mk(idx, gl.ELEMENT_ARRAY_BUFFER),
+      count: idx.length
+    });
+  }
+  parts.sort((a, b) => DRAW_ORDER.indexOf(a.name) - DRAW_ORDER.indexOf(b.name));
+  return parts;
+}
+try {
+  if (!gl) throw new Error("WebGL indisponible");
+  bgProg = program(
+    "attribute vec2 p; varying vec2 v; void main(){ v=p; gl_Position=vec4(p,0.0,1.0); }",
+    `precision mediump float; varying vec2 v; uniform float uTime; uniform vec2 uRes;
+     void main(){
+       vec2 uv = v * 0.5 + 0.5;
+       vec3 col = mix(vec3(0.004,0.016,0.05), vec3(0.016,0.10,0.22), uv.y);
+       col += vec3(0.05,0.30,0.55) * pow(max(0.0, 1.0 - length((uv - vec2(0.5,0.56)) * vec2(1.15,0.85))), 2.4);
+       vec2 g = abs(fract(gl_FragCoord.xy / 26.0) - 0.5);
+       float dot1 = smoothstep(0.46, 0.30, length(g));
+       vec2 g2 = abs(fract((gl_FragCoord.xy + 13.0) / 26.0) - 0.5);
+       float dot2 = smoothstep(0.48, 0.34, length(g2));
+       col += vec3(0.35,0.75,1.0) * (dot1 * 0.20 + dot2 * 0.10);
+       float line = smoothstep(0.012, 0.0, abs(fract(uv.y * 9.0 - uTime * 0.05) - 0.5) - 0.46);
+       col += vec3(0.10,0.45,0.75) * line * 0.10;
+       col *= 0.55 + 0.45 * smoothstep(1.25, 0.35, length(uv - 0.5));
+       gl_FragColor = vec4(col, 1.0);
+     }`);
+  glProg = program(
+    `attribute vec3 p; attribute vec3 n;
+     uniform mat4 uMVP; uniform mat4 uModel;
+     varying vec3 vN; varying vec3 vW;
+     void main(){
+       vec4 w = uModel * vec4(p, 1.0);
+       vW = w.xyz;
+       vN = normalize(mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz) * n);
+       gl_Position = uMVP * vec4(p, 1.0);
+     }`,
+    `precision mediump float;
+     uniform vec4 uColor; uniform float uTime; uniform float uEnergy;
+     varying vec3 vN; varying vec3 vW;
+     void main(){
+       vec3 N = normalize(vN);
+       float fres = pow(1.0 - abs(N.z), 2.0);
+       float lit = 0.55 + 0.45 * max(dot(N, normalize(vec3(-0.4, 0.55, 0.75))), 0.0);
+       float scan = 0.88 + 0.12 * sin(vW.y * 90.0 - uTime * 5.0);
+       vec2 g = abs(fract(gl_FragCoord.xy / 26.0) - 0.5);
+       float dots = smoothstep(0.48, 0.28, length(g)) * 0.22;
+       vec3 col = uColor.rgb * lit * scan + vec3(0.35, 0.85, 1.0) * (fres * 0.55 + dots);
+       float a = clamp(uColor.a * (0.42 + 0.58 * fres) * scan + dots * 0.35 + uEnergy * 0.08, 0.0, 0.97);
+       gl_FragColor = vec4(col, a);
+     }`);
+  glParts = decodeModel();
+  if (!glParts.length) throw new Error("Modèle vide");
+} catch (e) {
+  glFailed = true;
+  console.warn("BMX WebGL:", e && e.message);
+}
+const bgBuf = gl && !glFailed ? (() => {
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  return b;
+})() : null;
+
+function partMatrix(name, t, pose, blink) {
+  const bob = reduced ? 0 : Math.sin(t * 1.05) * 0.018;
+  let m = M.trans(0, bob, 0);
+  if (HEAD_PARTS.has(name)) {
+    const head = M.mul(M.rotY(pose.yaw), M.mul(M.rotX(pose.pitch), M.rotZ(pose.roll)));
+    m = M.mul(m, M.around([0, 1.34, 0], head));
+  }
+  if (name === "Mouth") {
+    const sx = 1 + mouth.wide * 0.20 - mouth.round * 0.34 + emo.smile * 0.10;
+    const sy = 1 + mouth.open * 2.1 - mouth.press * 0.45;
+    m = M.mul(m, M.trans(0, -mouth.open * 0.038, mouth.round * 0.012));
+    m = M.mul(m, M.around([0, 1.51, 0.375], M.scale(sx, sy, 1)));
+  }
+  if (name === "Left_Eye" || name === "Right_Eye") {
+    const cx = name === "Left_Eye" ? -0.18 : 0.18;
+    const sy = clamp(emo.eye * (1 - blink * 0.92), 0.06, 1.3);
+    m = M.mul(m, M.around([cx, 1.78, 0.365], M.scale(1, sy, 1)));
+  }
+  if (name === "Left_Hair_Lock" || name === "Right_Hair_Lock") {
+    const side = name === "Left_Hair_Lock" ? -1 : 1;
+    const sway = reduced ? 0 : Math.sin(t * 1.25 + side) * 0.022;
+    m = M.mul(m, M.around([side * 0.43, 2.05, 0], M.rotZ(side * sway)));
+  }
+  if (name.startsWith("Holo_Ring")) {
+    const i = Number(name.slice(-1));
+    const cy = [0.55, 1.28, 2.38][i - 1];
+    const speed = [0.55, -0.8, 0.42][i - 1] * (reduced ? 0.15 : 1);
+    const pulse = 1 + (reduced ? 0 : Math.sin(t * 2 + i) * 0.012) + mouth.open * 0.012;
+    m = M.mul(m, M.around([0, cy, 0],
+      M.mul(M.rotY(t * speed), M.mul(M.rotX(0.06 * Math.sin(t * 0.7 + i)), M.scale(pulse, 1, pulse)))));
+  }
+  if (name === "Projection_Base") {
+    const pulse = 1 + (reduced ? 0 : Math.sin(t * 1.8) * 0.018);
+    m = M.mul(m, M.around([0, 0.12, 0], M.scale(pulse, 1, pulse)));
+  }
+  if (name === "Upper_Torso" || name.endsWith("Shoulder") || name === "Neck") {
+    const breathe = 1 + (reduced ? 0 : Math.sin(t * 1.05) * 0.008);
+    m = M.mul(m, M.around([0, 0.85, 0], M.scale(breathe, 1, breathe)));
+  }
+  return m;
+}
+
+function drawFallback(t) {
+  const c2 = canvas.getContext("2d");
+  if (!c2) return;
+  c2.setTransform(DPR, 0, 0, DPR, 0, 0);
+  c2.fillStyle = "#031426"; c2.fillRect(0, 0, W, H);
+  c2.fillStyle = "rgba(140,220,255,.55)";
+  for (let y = 13; y < H; y += 26) for (let x = 13; x < W; x += 26) {
+    c2.beginPath(); c2.arc(x, y, 1.5, 0, 6.283); c2.fill();
+  }
+  const cx = W / 2, cy = H * 0.44, S = Math.min(W * 0.36, H * 0.27);
+  c2.strokeStyle = "rgba(120,225,255,.9)"; c2.lineWidth = 2.5;
+  c2.beginPath(); c2.ellipse(cx, cy, S * 0.78, S, 0, 0, 6.283); c2.stroke();
+  c2.beginPath(); c2.ellipse(cx, cy + S * 0.42, S * 0.28, S * (0.05 + mouth.open * 0.16), 0, 0, 6.283); c2.stroke();
+  c2.beginPath(); c2.ellipse(cx, H * 0.9, S * 1.35, S * 0.18, 0, 0, 6.283); c2.stroke();
 }
 
 function draw(now) {
@@ -338,239 +725,59 @@ function draw(now) {
   const bp = (now - blinkAt) / 170;
   const blink = bp > 0 && bp < 1 ? Math.sin(bp * Math.PI) : 0;
 
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-  const S = Math.min(W * .46, H * .34);           // demi-largeur du visage
-  const cx = W / 2, cy = H * .44 + (reduced ? 0 : Math.sin(t * 1.05) * H * .006);
   const follow = now < look.until;
-  const yaw = follow ? look.x * .16 : (reduced ? 0 : .07 * Math.sin(t * .42) + .03 * Math.sin(t * .97));
-  const pitch = follow ? look.y * .07 : (reduced ? 0 : .02 * Math.sin(t * .57));
-  const roll = emo.tilt + (reduced ? 0 : .016 * Math.sin(t * .31)) + (speaking ? .012 * Math.sin(t * 1.7) : 0);
-  const fx = yaw * S * .55, fy = pitch * S;
-
-  /* particules */
-  for (const p of particles) {
-    const yy = H * (1 - ((p.y + t * p.s) % 1));
-    const xx = cx + Math.cos(p.a + t * .05) * p.r * S * 1.25;
-    const a = .12 + .2 * (0.5 + 0.5 * Math.sin(t * 2 + p.p));
-    ctx.fillStyle = `rgba(120,245,225,${a})`;
-    ctx.beginPath(); ctx.arc(xx, yy, 1.6, 0, 6.283); ctx.fill();
-  }
-  /* anneaux de projection */
-  for (let i = 0; i < 3; i++) {
-    const ry = H * .9 + i * 14, rw = S * (1.55 - i * .28);
-    ctx.strokeStyle = i === 1 ? "rgba(255,196,107,.55)" : "rgba(95,240,216,.5)";
-    ctx.lineWidth = 2; ctx.setLineDash([10, 14]); ctx.lineDashOffset = (reduced ? 0 : t * (i % 2 ? -26 : 20));
-    ctx.beginPath(); ctx.ellipse(cx, ry, rw, rw * .16, 0, 0, 6.283); ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  /* halo */
-  const halo = ctx.createRadialGradient(cx, cy, S * .2, cx, cy, S * 2.1);
-  halo.addColorStop(0, "rgba(70,220,205,.20)"); halo.addColorStop(.6, "rgba(255,176,66,.07)"); halo.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = halo; ctx.fillRect(0, 0, W, H);
-
-  ctx.save();
-  ctx.translate(cx, cy); ctx.rotate(roll); ctx.translate(-cx, -cy);
-
-  /* épaules et cou */
-  const shoulder = ctx.createLinearGradient(0, cy + S * 1.1, 0, H);
-  shoulder.addColorStop(0, "rgba(150,84,44,.85)"); shoulder.addColorStop(1, "rgba(60,32,18,.05)");
-  ctx.fillStyle = shoulder;
-  ctx.beginPath();
-  ctx.moveTo(cx - S * .25, cy + S * .98);
-  ctx.bezierCurveTo(cx - S * 1.12, cy + S * 1.24, cx - S * 1.38, cy + S * 1.9, cx - S * 1.45, H);
-  ctx.lineTo(cx + S * 1.6, H);
-  ctx.bezierCurveTo(cx + S * 1.38, cy + S * 1.9, cx + S * 1.12, cy + S * 1.24, cx + S * 0.25, cy + S * .98);
-  ctx.bezierCurveTo(cx + S * .13, cy + S * 1.2, cx - S * .13, cy + S * 1.2, cx - S * .25, cy + S * .98);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,196,107,.65)"; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(cx, cy + S * 1.18, S * .42, .25, Math.PI - .25); ctx.stroke(); // collier doré
-
-  /* tresses derrière */
-  const braid = (side, k) => {
-    const x0 = cx + side * S * (.68 + k * .115), sway = reduced ? 0 : Math.sin(t * 1.2 + k + side) * S * .02;
-    ctx.strokeStyle = k % 2 ? "rgba(38,20,10,.95)" : "rgba(58,32,16,.95)";
-    ctx.lineWidth = S * .068; ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(x0, cy - S * .72);
-    ctx.bezierCurveTo(x0 + side * S * .18, cy - S * .05, x0 + side * S * .12 + sway, cy + S * .8, x0 + sway, cy + S * (1.42 + k * .07));
-    ctx.stroke();
-    for (let b = 0; b < 3; b++) {
-      ctx.fillStyle = (k + b) % 2 ? "#5ff0d8" : "#ffc46b";
-      ctx.beginPath(); ctx.arc(x0 + sway * (b + 1) / 3 + side * S * .015, cy + S * (.72 + b * .34 + k * .05), S * .036, 0, 6.283); ctx.fill();
-    }
+  const pose = {
+    yaw: follow ? look.x * 0.42 : (reduced ? 0 : 0.13 * Math.sin(t * 0.42) + 0.05 * Math.sin(t * 0.97)),
+    pitch: (follow ? look.y * 0.20 : (reduced ? 0 : 0.035 * Math.sin(t * 0.57))) + emo.gazeY * 0.10,
+    roll: emo.tilt + (reduced ? 0 : 0.022 * Math.sin(t * 0.31)) + (speaking ? 0.018 * Math.sin(t * 1.7) : 0)
   };
-  for (const side of [-1, 1]) for (let k = 0; k < 4; k++) braid(side, k);
+  if (glFailed) { drawFallback(t); return; }
 
-  /* visage — tons chauds africains dans la lumière holographique */
-  const skin = ctx.createRadialGradient(cx + fx - S * .3, cy - S * .45, S * .2, cx, cy, S * 1.55);
-  skin.addColorStop(0, "rgba(255,205,152,.97)");
-  skin.addColorStop(.38, "rgba(222,146,88,.95)");
-  skin.addColorStop(.72, "rgba(172,98,56,.94)");
-  skin.addColorStop(1, "rgba(116,64,36,.92)");
-  facePath(cx, cy, S * .94, S * 1.18);
-  ctx.fillStyle = skin; ctx.fill();
-  ctx.save(); facePath(cx, cy, S * .94, S * 1.18); ctx.clip();
-  ctx.fillStyle = "rgba(95,240,216,.16)";
-  for (let y = cy - S * 1.2; y < cy + S * 1.2; y += 7) ctx.fillRect(cx - S, y + ((t * 26) % 7), S * 2, 2);
-  const sheen = ctx.createLinearGradient(cx - S, 0, cx + S, 0);
-  sheen.addColorStop(0, "rgba(95,240,216,.28)"); sheen.addColorStop(.25, "rgba(95,240,216,0)");
-  sheen.addColorStop(.78, "rgba(255,196,107,0)"); sheen.addColorStop(1, "rgba(255,196,107,.30)");
-  ctx.fillStyle = sheen; ctx.fillRect(cx - S, cy - S * 1.2, S * 2, S * 2.4);
-  /* joues */
-  for (const side of [-1, 1]) {
-    const cheek = ctx.createRadialGradient(cx + side * S * .52 + fx, cy + S * .34, 2, cx + side * S * .52 + fx, cy + S * .34, S * .3);
-    cheek.addColorStop(0, `rgba(255,150,90,${.22 + emo.smile * .18})`); cheek.addColorStop(1, "rgba(255,150,90,0)");
-    ctx.fillStyle = cheek; ctx.fillRect(cx - S, cy, S * 2, S);
-  }
-  ctx.restore();
-  facePath(cx, cy, S * .94, S * 1.18);
-  ctx.strokeStyle = "rgba(140,250,230,.85)"; ctx.lineWidth = 2.4; ctx.stroke();
-  // pommettes lumineuses
-  ctx.strokeStyle = "rgba(255,214,170,.5)"; ctx.lineWidth = S * .022; ctx.lineCap = "round";
-  for (const side of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(cx + side * S * .34 + fx, cy + S * .2 + fy);
-    ctx.quadraticCurveTo(cx + side * S * .62 + fx, cy + S * .24 + fy, cx + side * S * .76 + fx, cy + S * .4 + fy);
-    ctx.stroke();
-    // boucles d'oreilles dorées
-    ctx.strokeStyle = "rgba(255,196,107,.95)"; ctx.lineWidth = S * .028;
-    ctx.beginPath(); ctx.arc(cx + side * S * .96, cy + S * .34, S * .11, 0, 6.283); ctx.stroke();
-    ctx.fillStyle = "#5ff0d8";
-    ctx.beginPath(); ctx.arc(cx + side * S * .96, cy + S * .47, S * .032, 0, 6.283); ctx.fill();
-    ctx.strokeStyle = "rgba(255,214,170,.5)"; ctx.lineWidth = S * .022;
-  }
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(bgProg);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bgBuf);
+  const bpLoc = gl.getAttribLocation(bgProg, "p");
+  gl.enableVertexAttribArray(bpLoc);
+  gl.vertexAttribPointer(bpLoc, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform1f(gl.getUniformLocation(bgProg, "uTime"), t);
+  gl.uniform2f(gl.getUniformLocation(bgProg, "uRes"), canvas.width, canvas.height);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.disableVertexAttribArray(bpLoc);
 
-  /* coiffure : tresses sur le dessus */
-  ctx.lineCap = "round";
-  for (let k = -4; k <= 4; k++) {
-    ctx.strokeStyle = k % 2 ? "rgba(40,22,11,.96)" : "rgba(66,38,19,.96)";
-    ctx.lineWidth = S * .075;
-    ctx.beginPath();
-    ctx.moveTo(cx + k * S * .17 + fx * .4, cy - S * 1.13 + Math.abs(k) * S * .035);
-    ctx.quadraticCurveTo(cx + k * S * .2 + fx * .4, cy - S * .78, cx + k * S * .19 + fx * .4, cy - S * .52 + Math.abs(k) * S * .05);
-    ctx.stroke();
-  }
-  ctx.fillStyle = "#ffc46b";
-  for (let k = -3; k <= 3; k++) { ctx.beginPath(); ctx.arc(cx + k * S * .2 + fx * .4, cy - S * .5 + Math.abs(k) * S * .05, S * .032, 0, 6.283); ctx.fill(); }
-  // fin diadème holographique turquoise et or
-  ctx.strokeStyle = "rgba(95,240,216,.8)"; ctx.lineWidth = S * .018;
-  ctx.beginPath(); ctx.moveTo(cx - S * .72 + fx * .4, cy - S * .62);
-  ctx.quadraticCurveTo(cx + fx * .4, cy - S * .86, cx + S * .72 + fx * .4, cy - S * .62); ctx.stroke();
-  ctx.fillStyle = "#ffc46b";
-  ctx.beginPath(); ctx.arc(cx + fx * .4, cy - S * .74, S * .045, 0, 6.283); ctx.fill();
+  const asp = W / Math.max(H, 1);
+  const dist = asp < 0.75 ? 4.55 : asp < 1.1 ? 4.0 : 3.55;
+  const view = M.mul(M.trans(0, -1.27, -dist), M.rotX(0.03));
+  const proj = M.persp(0.66, asp, 0.1, 30);
+  const vp = M.mul(proj, view);
 
-  /* sourcils */
-  ctx.strokeStyle = "rgba(34,18,9,.95)"; ctx.lineWidth = S * .034;
-  for (const side of [-1, 1]) {
-    const ex = cx + side * S * .38 + fx, ey = cy - S * .3 + fy - emo.brow * S * .06;
-    ctx.beginPath();
-    ctx.moveTo(ex - side * S * .2, ey + S * .03 - emo.brow * side * 0);
-    ctx.quadraticCurveTo(ex, ey - S * .12 - emo.brow * S * .03, ex + side * S * .22, ey + S * .005);
-    ctx.stroke();
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthMask(false);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.disable(gl.CULL_FACE);
+  gl.useProgram(glProg);
+  const pLoc = gl.getAttribLocation(glProg, "p");
+  const nLoc = gl.getAttribLocation(glProg, "n");
+  gl.enableVertexAttribArray(pLoc);
+  gl.enableVertexAttribArray(nLoc);
+  gl.uniform1f(gl.getUniformLocation(glProg, "uTime"), t);
+  gl.uniform1f(gl.getUniformLocation(glProg, "uEnergy"), speaking ? mouth.open : listening ? 0.35 : 0);
+  for (const part of glParts) {
+    const model = partMatrix(part.name, t, pose, blink);
+    gl.uniformMatrix4fv(gl.getUniformLocation(glProg, "uModel"), false, model);
+    gl.uniformMatrix4fv(gl.getUniformLocation(glProg, "uMVP"), false, M.mul(vp, model));
+    const col = PART_COLOR[part.name] || [0.35, 0.85, 1.0, 0.65];
+    gl.uniform4f(gl.getUniformLocation(glProg, "uColor"), col[0], col[1], col[2], col[3]);
+    gl.bindBuffer(gl.ARRAY_BUFFER, part.pos);
+    gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, part.nor);
+    gl.vertexAttribPointer(nLoc, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.idx);
+    gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_SHORT, 0);
   }
-  /* yeux */
-  const eyeOpen = clamp(emo.eye * (1 - blink), .03, 1.35);
-  for (const side of [-1, 1]) {
-    const ex = cx + side * S * .38 + fx, ey = cy - S * .1 + fy;
-    const ew = S * .2, eh = S * .12 * eyeOpen;
-    // fard turquoise et or, esprit Gideon
-    const shadow = ctx.createRadialGradient(ex, ey - eh, 2, ex, ey - eh, ew * 1.15);
-    shadow.addColorStop(0, "rgba(95,240,216,.42)"); shadow.addColorStop(.65, "rgba(255,196,107,.18)"); shadow.addColorStop(1, "rgba(95,240,216,0)");
-    ctx.fillStyle = shadow;
-    ctx.beginPath(); ctx.ellipse(ex, ey - eh * .85, ew * 1.08, eh * 1.05, side * -.12, 0, 6.283); ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(ex - ew, ey);
-    ctx.quadraticCurveTo(ex, ey - eh * 1.5, ex + ew, ey);
-    ctx.quadraticCurveTo(ex, ey + eh * 1.05, ex - ew, ey);
-    ctx.closePath();
-    ctx.fillStyle = "rgba(255,248,235,.96)"; ctx.fill();
-    ctx.save(); ctx.clip();
-    const gx = ex + (follow ? look.x * S * .05 : yaw * S * .3);
-    const gy = ey + emo.gazeY * S * .045 + (follow ? look.y * S * .03 : pitch * S * .3);
-    const iris = ctx.createRadialGradient(gx, gy, 1, gx, gy, S * .075);
-    iris.addColorStop(0, "#6b3a17"); iris.addColorStop(.7, "#3a1d09"); iris.addColorStop(1, "#160a04");
-    ctx.fillStyle = iris; ctx.beginPath(); ctx.arc(gx, gy, S * .072, 0, 6.283); ctx.fill();
-    ctx.fillStyle = "#0a0502"; ctx.beginPath(); ctx.arc(gx, gy, S * .034, 0, 6.283); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,.95)"; ctx.beginPath(); ctx.arc(gx - S * .025, gy - S * .028, S * .016, 0, 6.283); ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = "rgba(30,16,8,.95)"; ctx.lineWidth = S * .032;
-    ctx.beginPath(); ctx.moveTo(ex - ew, ey); ctx.quadraticCurveTo(ex, ey - eh * 1.55, ex + ew, ey); ctx.stroke();
-    // longs cils
-    ctx.lineWidth = S * .016;
-    for (let l = -3; l <= 3; l++) {
-      const lx = ex + l * ew * .26, ly = ey - eh * (1.42 - Math.abs(l) * .16);
-      ctx.beginPath(); ctx.moveTo(lx, ly);
-      ctx.lineTo(lx + l * S * .012, ly - S * (.055 - Math.abs(l) * .006)); ctx.stroke();
-    }
-  }
-  /* nez */
-  ctx.strokeStyle = "rgba(110,58,30,.8)"; ctx.lineWidth = S * .026;
-  ctx.beginPath();
-  ctx.moveTo(cx + fx * .9, cy + S * .02 + fy);
-  ctx.quadraticCurveTo(cx + fx * .9 - S * .045, cy + S * .3 + fy, cx + fx * .9 - S * .085, cy + S * .38 + fy);
-  ctx.stroke();
-  ctx.fillStyle = "rgba(70,36,18,.8)";
-  for (const side of [-1, 1]) { ctx.beginPath(); ctx.ellipse(cx + fx * .9 + side * S * .078, cy + S * .4 + fy, S * .027, S * .017, side * .4, 0, 6.283); ctx.fill(); }
-  ctx.strokeStyle = "rgba(255,205,150,.5)"; ctx.lineWidth = S * .02;
-  ctx.beginPath(); ctx.moveTo(cx + fx * .9 + S * .02, cy + S * .05 + fy); ctx.lineTo(cx + fx * .9 + S * .015, cy + S * .32 + fy); ctx.stroke();
-
-  /* bouche pleine, lèvres synchronisées */
-  const mx = cx + fx * .85, my = cy + S * .68 + fy;
-  const smileLift = emo.smile * S * .055;
-  const mw = S * .325 * (1 + mouth.wide * .22 - mouth.round * .38 + emo.smile * .12);
-  const openH = mouth.open * S * .21 * (1 - mouth.press * .92) + (emotion === "surprise" ? S * .07 : 0);
-  const lipT = S * .062 * (1 - mouth.press * .35);
-  /* intérieur */
-  if (openH > S * .012) {
-    ctx.beginPath();
-    ctx.moveTo(mx - mw, my - smileLift * .4);
-    ctx.quadraticCurveTo(mx, my - lipT * .4, mx + mw, my - smileLift * .4);
-    ctx.quadraticCurveTo(mx, my + openH + lipT, mx - mw, my - smileLift * .4);
-    ctx.closePath();
-    ctx.fillStyle = "#3d130e"; ctx.fill();
-    ctx.save(); ctx.clip();
-    ctx.fillStyle = "rgba(255,250,238,.95)";
-    ctx.fillRect(mx - mw * .62, my - lipT * .5, mw * 1.24, S * .055); // dents
-    ctx.fillStyle = "rgba(196,92,86,.9)";
-    ctx.beginPath(); ctx.ellipse(mx, my + openH + lipT * .4, mw * .55, S * .07, 0, 0, 6.283); ctx.fill(); // langue
-    ctx.restore();
-  }
-  /* lèvre supérieure */
-  ctx.beginPath();
-  ctx.moveTo(mx - mw, my - smileLift * .4);
-  ctx.quadraticCurveTo(mx - mw * .45, my - lipT * 1.7, mx - mw * .14, my - lipT * .75);
-  ctx.quadraticCurveTo(mx, my - lipT * 1.25, mx + mw * .14, my - lipT * .75);
-  ctx.quadraticCurveTo(mx + mw * .45, my - lipT * 1.7, mx + mw, my - smileLift * .4);
-  ctx.quadraticCurveTo(mx, my + lipT * .25, mx - mw, my - smileLift * .4);
-  ctx.closePath();
-  ctx.fillStyle = "rgba(176,74,76,.97)"; ctx.fill();
-  /* lèvre inférieure */
-  ctx.beginPath();
-  ctx.moveTo(mx - mw, my - smileLift * .4 + openH * .55);
-  ctx.quadraticCurveTo(mx, my + openH + lipT * 2.1, mx + mw, my - smileLift * .4 + openH * .55);
-  ctx.quadraticCurveTo(mx, my + openH + lipT * .35, mx - mw, my - smileLift * .4 + openH * .55);
-  ctx.closePath();
-  ctx.fillStyle = "rgba(214,112,92,.97)"; ctx.fill();
-  ctx.strokeStyle = "rgba(255,220,200,.85)"; ctx.lineWidth = S * .02;
-  ctx.beginPath(); ctx.moveTo(mx - mw * .5, my + openH + lipT * 1.25); ctx.quadraticCurveTo(mx, my + openH + lipT * 1.7, mx + mw * .5, my + openH + lipT * 1.25); ctx.stroke();
-  /* fossettes du sourire */
-  if (emo.smile > .45) {
-    ctx.strokeStyle = `rgba(110,58,30,${(emo.smile - .45) * .8})`; ctx.lineWidth = S * .02;
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.arc(mx + side * (mw + S * .07), my - smileLift * .5, S * .05, side > 0 ? 2.4 : -0.6, side > 0 ? 4.2 : 1.2);
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-
-  /* anneau d'écoute / parole */
-  if (listening || speaking) {
-    const r = S * (1.32 + .04 * Math.sin(t * 5));
-    ctx.strokeStyle = listening ? "rgba(255,196,107,.8)" : "rgba(95,240,216,.65)";
-    ctx.lineWidth = 3; ctx.setLineDash([4, 18]); ctx.lineDashOffset = reduced ? 0 : -t * 60;
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.stroke(); ctx.setLineDash([]);
-  }
+  gl.disableVertexAttribArray(pLoc);
+  gl.disableVertexAttribArray(nLoc);
+  gl.depthMask(true);
 }
 requestAnimationFrame(draw);

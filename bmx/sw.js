@@ -1,5 +1,5 @@
-const CACHE = "bmx-v2-belle-gideon";
-const SHELL = ["./", "./index.html", "./style.css", "./app.js", "./manifest.webmanifest", "./icon.svg"];
+const CACHE = "bmx-v3-gideon-glb";
+const SHELL = ["./", "./index.html", "./style.css", "./model.js", "./app.js", "./manifest.webmanifest", "./icon.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#02070d">
+<meta name="theme-color" content="#031426">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,7 +19,8 @@
   <video id="cam" autoplay muted playsinline aria-label="Aperçu caméra"></video>
   <div id="flash" aria-hidden="true"></div>
   <nav id="panel" hidden aria-label="Commandes BMX">
-    <button id="btnMic" type="button" aria-label="Parler à BMX"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <button id="btnMic" type="button" aria-label="Parler à BMX, ou couper le micro"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <button id="btnKeys" type="button" aria-label="Écrire à BMX"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg></button>
     <button id="btnCam" type="button" aria-label="Caméra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
     <button id="btnShot" type="button" aria-label="Capturer une image"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></button>
     <button id="btnVoice" type="button" aria-label="Changer de voix"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
@@ -27,7 +28,12 @@
     <a id="lnkWhats" href="https://wa.me/243846464895" target="_blank" rel="noopener" aria-label="WhatsApp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3z"/><path d="M9 8.5c.5 3 3.5 6 6.5 6.5l1-2-3-1.5-1 .8a7.5 7.5 0 0 1-2.3-2.3l.8-1L9.5 5.5z"/></svg></a>
     <a id="lnkMeta" href="https://accountscenter.meta.com/" target="_blank" rel="noopener" aria-label="Meta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17c3-8 6-11 8-11 3.5 0 3 8 6 8 2.2 0 3.5-3 2.5-6C19.6 5.4 17.8 4 15.8 4 12 4 8.5 8 5.5 14.5 4.7 16.3 4 17 4 17z"/></svg></a>
   </nav>
+  <form id="textForm" hidden aria-label="Écrire à BMX">
+    <input id="textInput" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="send" aria-label="Message pour BMX">
+    <button type="submit" aria-label="Envoyer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
+  </form>
 </main>
+<script src="model.js" defer></script>
 <script src="app.js" defer></script>
 </body>
 </html>
