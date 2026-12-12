@@ -258,7 +258,7 @@ addEventListener("keydown", e => { if (e.key === "Escape" && !$("sheet").hidden)
 {
   const st = M.settings.get();
   $("apiKey").value = st.apiKey; $("model").value = st.model;
-  $("apiKey").onchange = e => { const v = e.target.value.trim(); M.settings.set({ apiKey: v }); toast(/^sk-ant-/.test(v) ? "Clé enregistrée sur cet appareil." : "Une clé Anthropic commence par sk-ant-."); };
+  $("apiKey").onchange = e => { const v = e.target.value.trim(); M.settings.set({ apiKey: v }); toast(/^gsk_/.test(v) ? "Clé Groq enregistrée sur cet appareil." : "Une clé Groq commence par gsk_."); };
   $("model").onchange = e => M.settings.set({ model: e.target.value });
   $("voice").onchange = e => H.voice.set(e.target.value);
   $("rate").onchange = e => H.voice.rate(+e.target.value);
