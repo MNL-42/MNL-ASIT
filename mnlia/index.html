@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>MNLIA</title>
+<meta name="description" content="MNLIA, assistante holographique en plein écran : voix, caméra, mémoire, protocoles et connecteurs.">
+<meta name="theme-color" content="#02060c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MNLIA">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Inter:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div id="beam"></div>
+  <canvas id="gl" aria-label="Visage holographique de MNLIA" role="img"></canvas>
+
+  <div id="cam" hidden>
+    <video id="camVideo" playsinline muted autoplay></video>
+    <span id="camTag">CAMÉRA</span>
+    <div class="camBar">
+      <button id="camSee" type="button">Voir</button>
+      <button id="camFlip" type="button">Tourner</button>
+      <button id="camClose" type="button">Fermer</button>
+    </div>
+  </div>
+
+  <header>
+    <div>
+      <h1>MNLIA</h1>
+      <div id="state" aria-live="polite">En veille</div>
+      <div id="chips" aria-label="Protocoles actifs"></div>
+    </div>
+    <div class="tools">
+      <button id="fsBtn" type="button" hidden>Plein écran</button>
+      <button id="menuBtn" type="button" aria-haspopup="dialog">Réglages</button>
+    </div>
+  </header>
+
+  <div id="dock">
+    <div id="toast" role="status" hidden></div>
+    <p id="caption" aria-live="polite">Montez le volume, puis réveillez MNLIA. Touchez deux fois l'écran pour qu'elle regarde.</p>
+    <button id="wake" type="button">Activer MNLIA</button>
+    <form id="form" hidden>
+      <button id="mic" type="button" aria-label="Parler à MNLIA" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <input id="msg" autocomplete="off" placeholder="Écrivez à MNLIA…" aria-label="Message pour MNLIA" enterkeyhint="send">
+      <button id="send" type="submit" aria-label="Envoyer"><svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
+    </form>
+  </div>
+
+  <div id="sheet" role="dialog" aria-modal="true" aria-label="Réglages de MNLIA" hidden>
+    <div class="sheetHead">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="brain" aria-selected="true">Cerveau</button>
+        <button role="tab" data-tab="protocols" aria-selected="false">Protocoles</button>
+        <button role="tab" data-tab="memory" aria-selected="false">Mémoire</button>
+        <button role="tab" data-tab="connectors" aria-selected="false">Connecteurs</button>
+      </div>
+      <button id="sheetClose" type="button" aria-label="Fermer les réglages">Fermer</button>
+    </div>
+
+    <div class="sheetBody">
+      <section id="tab-brain" role="tabpanel">
+        <label for="apiKey">Clé API Anthropic
+          <input id="apiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…">
+        </label>
+        <p class="hint">La clé reste dans ce téléphone et ne part que vers api.anthropic.com. Crée-en une dédiée sur console.anthropic.com avec une limite de dépense.</p>
+        <label for="model">Modèle
+          <select id="model">
+            <option value="claude-sonnet-5-5">Sonnet 5.5 (équilibré)</option>
+            <option value="claude-haiku-5-5">Haiku 5.5 (le plus rapide)</option>
+            <option value="claude-opus-5-5">Opus 5.5 (le plus fin)</option>
+          </select>
+        </label>
+        <label for="voice">Voix de MNLIA <select id="voice"></select></label>
+        <label for="rate">Vitesse de parole <input id="rate" type="range" min="0.75" max="1.35" step="0.05" value="1"></label>
+        <div class="row">
+          <button id="test" type="button">Écouter un essai</button>
+          <button id="install" type="button" hidden>Installer l'appli</button>
+        </div>
+        <p class="hint">Sur iPhone : bouton Partager, puis « Sur l'écran d'accueil », pour l'ouvrir en plein écran.</p>
+      </section>
+
+      <section id="tab-protocols" role="tabpanel" hidden>
+        <p class="hint">Dis ou écris « active le protocole … » et « désactive le protocole … ». Chaque protocole a ses propres effets.</p>
+        <ul id="protoList" class="list"></ul>
+        <details id="protoNew">
+          <summary id="protoSummary">Nouveau protocole</summary>
+          <form id="protoForm" class="stack">
+            <input type="hidden" id="pId">
+            <label for="pName">Nom <input id="pName" required maxlength="40" placeholder="Ex. : Bouclier"></label>
+            <label for="pDesc">Description <input id="pDesc" maxlength="160" placeholder="À quoi sert-il ?"></label>
+            <label for="pPrompt">Consigne pour MNLIA <textarea id="pPrompt" rows="3" maxlength="600" placeholder="Ex. : réponds toujours en deux mots et préviens-moi si tu vois quelqu'un."></textarea></label>
+            <label for="pSay">Phrase à l'activation <input id="pSay" maxlength="120" placeholder="Ex. : Bouclier activé."></label>
+            <div class="checks">
+              <label><input type="checkbox" id="pWatch"> Surveillance par la caméra</label>
+              <label><input type="checkbox" id="pNoRed"> Écran sans rouge</label>
+              <label><input type="checkbox" id="pSilent"> Silencieux (texte seulement)</label>
+              <label><input type="checkbox" id="pNotify"> Prévenir mes connecteurs d'alerte</label>
+            </div>
+            <div class="row"><button type="submit">Enregistrer</button><button type="button" id="pCancel">Annuler</button></div>
+          </form>
+        </details>
+      </section>
+
+      <section id="tab-memory" role="tabpanel" hidden>
+        <p class="hint">Dis « retiens que … » pour lui apprendre quelque chose. Elle s'en sert dans toutes ses réponses et peut aussi retenir seule ce que tu lui apprends.</p>
+        <form id="memForm" class="row">
+          <input id="memIn" placeholder="Ex. : ma sœur s'appelle Clara" maxlength="300" aria-label="Nouveau souvenir">
+          <button type="submit">Ajouter</button>
+        </form>
+        <ul id="memList" class="list"></ul>
+        <button id="memClear" type="button" class="danger">Tout effacer</button>
+      </section>
+
+      <section id="tab-connectors" role="tabpanel" hidden>
+        <p class="hint">Branche MNLIA à tes plateformes. Elle peut envoyer des messages et des alertes, et utiliser des outils distants.</p>
+        <ul id="connList" class="list"></ul>
+        <details id="connNew">
+          <summary>Ajouter un connecteur</summary>
+          <form id="connForm" class="stack">
+            <label for="cType">Type
+              <select id="cType">
+                <option value="telegram">Telegram (messages et photos)</option>
+                <option value="ntfy">ntfy (notifications sur le téléphone)</option>
+                <option value="webhook">Webhook (Zapier, Make, n8n, IFTTT, Home Assistant…)</option>
+                <option value="mcp">Serveur MCP distant (Gmail, Notion, GitHub…)</option>
+              </select>
+            </label>
+            <label for="cName">Nom <input id="cName" required maxlength="30" placeholder="Ex. : Telegram perso"></label>
+            <label data-for="webhook mcp" for="cUrl">Adresse https <input id="cUrl" type="url" placeholder="https://…"></label>
+            <label data-for="telegram" for="cToken">Jeton du bot <input id="cToken" autocomplete="off" placeholder="123456:ABC…"></label>
+            <label data-for="telegram" for="cChat">Identifiant du chat <input id="cChat" autocomplete="off" placeholder="123456789"></label>
+            <label data-for="ntfy" for="cTopic">Sujet ntfy <input id="cTopic" autocomplete="off" placeholder="mnlia-mon-secret-42"></label>
+            <label data-for="ntfy" for="cServer">Serveur (facultatif) <input id="cServer" type="url" placeholder="https://ntfy.sh"></label>
+            <label data-for="mcp" for="cMcpToken">Jeton d'accès (facultatif) <input id="cMcpToken" autocomplete="off"></label>
+            <div class="checks" data-for="telegram ntfy webhook"><label><input type="checkbox" id="cAlerts" checked> Utiliser pour les alertes</label></div>
+            <p class="hint" id="cHint"></p>
+            <div class="row"><button type="submit">Ajouter</button></div>
+          </form>
+        </details>
+      </section>
+    </div>
+  </div>
+</div>
+<canvas id="snap" hidden></canvas>
+<script src="mind.js"></script>
+<script src="holo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
