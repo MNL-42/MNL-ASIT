@@ -1,4 +1,4 @@
-/* MNLIA — cerveau : API Claude (avec vision et MCP), mémoire, protocoles, connecteurs.
+/* MNLIA — cerveau : API Groq (avec vision), mémoire, protocoles, connecteurs.
    Tout est stocké dans le navigateur de l'appareil (localStorage). Expose window.Mind. */
 (() => {
 "use strict";
@@ -28,7 +28,7 @@ const DEFAULT_PROTOCOLS = [
 ];
 
 const S = {
-  settings: Object.assign({ apiKey: "", model: "claude-sonnet-5-5" }, store.get("settings", {})),
+  settings: Object.assign({ apiKey: "", model: "qwen/qwen3.8-27b" }, store.get("settings", {})),
   memory: store.get("memory", []),
   protocols: store.get("protocols", null) || clone(DEFAULT_PROTOCOLS),
   active: store.get("active", []),
@@ -46,7 +46,7 @@ const settings = {
   get: () => ({ ...S.settings }),
   set(patch) { Object.assign(S.settings, patch); persist("settings"); emit(); }
 };
-const hasKey = () => /^sk-ant-/.test(S.settings.apiKey.trim());
+const hasKey = () => /^gsk_/.test(S.settings.apiKey.trim());
 
 /* ---------- Mémoire : ce qu'on lui apprend avec le temps ---------- */
 const memory = {
@@ -201,25 +201,44 @@ function system() {
   ].filter(Boolean).join("\n\n");
 }
 
-/* ---------- Appel à Claude (streaming) ---------- */
+/* ---------- Appel à Groq (streaming compatible OpenAI) ---------- */
 const fail = (code, detail) => Object.assign(new Error(code), { code, detail });
+function groqMessages(messages, systemText) {
+  const out = [{ role: "system", content: systemText || system() }];
+  for (const m of messages) {
+    if (typeof m.content === "string") { out.push({ role: m.role, content: m.content }); continue; }
+    const parts = (m.content || []).map(b => {
+      if (b.type === "text") return { type: "text", text: b.text };
+      if (b.type === "image" && b.source && b.source.type === "base64")
+        return { type: "image_url", image_url: { url: "data:" + b.source.media_type + ";base64," + b.source.data } };
+      return null;
+    }).filter(Boolean);
+    out.push({ role: m.role, content: parts });
+  }
+  return out;
+}
 async function chat(messages, o = {}) {
   if (!hasKey()) throw fail("no_key");
-  const useMcp = o.mcp !== false;
-  const mcp = useMcp ? S.connectors.filter(c => c.type === "mcp" && c.enabled !== false && /^https:\/\//.test(c.url || "")) : [];
-  const body = { model: o.model || S.settings.model, max_tokens: o.maxTokens || (mcp.length ? 1200 : 700), stream: true, system: o.system || system(), messages };
-  const headers = { "content-type": "application/json", "x-api-key": S.settings.apiKey.trim(), "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" };
-  if (mcp.length) {
-    headers["anthropic-beta"] = "mcp-client-2025-11-20";
-    body.mcp_servers = mcp.map(c => ({ type: "url", url: c.url, name: c.key, ...(c.token ? { authorization_token: c.token } : {}) }));
-    body.tools = mcp.map(c => ({ type: "mcp_toolset", mcp_server_name: c.key }));
-  }
+  const model = o.model || S.settings.model;
+  const body = {
+    model,
+    messages: groqMessages(messages, o.system),
+    max_completion_tokens: o.maxTokens || 900,
+    stream: true
+  };
   let res;
-  try { res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers, body: JSON.stringify(body), signal: o.signal }); }
-  catch (e) { if (e.name === "AbortError") throw e; throw fail("network"); }
+  try {
+    res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", "authorization": "Bearer " + S.settings.apiKey.trim() },
+      body: JSON.stringify(body),
+      signal: o.signal
+    });
+  } catch (e) { if (e.name === "AbortError") throw e; throw fail("network"); }
   if (!res.ok) {
-    let msg = ""; try { msg = (await res.json()).error.message; } catch {}
-    throw fail(res.status === 401 || res.status === 403 ? "bad_key" : res.status === 429 ? "rate" : res.status === 529 ? "busy" : "http", msg);
+    let msg = "";
+    try { const j = await res.json(); msg = j.error && (j.error.message || j.error.code) || ""; } catch {}
+    throw fail(res.status === 401 || res.status === 403 ? "bad_key" : res.status === 429 ? "rate" : res.status === 529 || res.status === 503 ? "busy" : "http", msg);
   }
   const reader = res.body.getReader(), dec = new TextDecoder();
   let buf = "", text = "";
@@ -230,12 +249,21 @@ async function chat(messages, o = {}) {
     let i;
     while ((i = buf.indexOf("\n\n")) >= 0) {
       const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
-      const line = chunk.split("\n").find(l => l.startsWith("data:"));
-      if (!line) continue;
-      let ev; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
-      if (ev.type === "content_block_start" && ev.content_block && ev.content_block.type === "text" && text && !/\s$/.test(text)) text += " ";
-      else if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") { text += ev.delta.text; if (o.onText) o.onText(text); }
-      else if (ev.type === "error") throw fail("http", ev.error && ev.error.message);
+      for (const line of chunk.split("\n")) {
+        if (!line.startsWith("data:")) continue;
+        const raw = line.slice(5).trim();
+        if (!raw || raw === "[DONE]") continue;
+        let ev; try { ev = JSON.parse(raw); } catch { continue; }
+        const delta = ev.choices && ev.choices[0] && ev.choices[0].delta && ev.choices[0].delta.content;
+        if (typeof delta === "string" && delta) {
+          text += delta;
+          if (o.onText) o.onText(text);
+        } else if (Array.isArray(delta)) {
+          const part = delta.filter(x => x.type === "text").map(x => x.text || "").join("");
+          if (part) { text += part; if (o.onText) o.onText(text); }
+        }
+        if (ev.error) throw fail("http", ev.error.message);
+      }
     }
   }
   return text;
