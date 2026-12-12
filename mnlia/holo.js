@@ -368,7 +368,7 @@ function timeline(text) {
 }
 
 const synth = window.speechSynthesis;
-let voices = [], voice = null, rate = 1, pace = 1, queue = [], current = null, voiceWarned = false;
+let voices = [], voice = null, rate = 1, pace = 1, queue = [], current = null, voiceWarned = false, langOverride = "";
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, x) { try { localStorage.setItem(k, x); } catch {} } };
 rate = clamp(+store.get("nova-rate") || 1, .75, 1.35); $("rate").value = rate;
 function loadVoices() {
@@ -390,10 +390,18 @@ const LABEL = { idle: "En veille", listen: "Je vous écoute", think: "Je réflé
 function setState(s) { uiState = s; stateEl.textContent = LABEL[s]; }
 function show(text, cls) { caption.className = cls || ""; caption.textContent = text; caption.scrollTop = 0; }
 
-function enqueue(text) { text = text.trim(); if (text) { queue.push(text); pump(); } }
+function enqueue(text) { text = text.trim(); if (text) { queue.push({ text, lang: langOverride }); pump(); } }
+/* Voix de la langue demandée (protocole Interprète), sinon la voix française choisie */
+function voiceFor(lang) {
+  if (!lang || !synth) return { v: voice, tag: "fr-FR" };
+  const re = new RegExp("^" + lang, "i"), list = synth.getVoices().filter(x => re.test(x.lang));
+  const sc = x => (/en[-_](US|GB)/i.test(x.lang) ? 2 : 0) + (/female|samantha|zira|aria|google/i.test(x.name) ? 3 : 0) + (/natural|enhanced|premium/i.test(x.name) ? 2 : 0);
+  list.sort((p, q) => sc(q) - sc(p));
+  return { v: list[0] || null, tag: list[0] ? list[0].lang : (lang === "en" ? "en-US" : lang) };
+}
 function pump() {
   if (current || !queue.length) return;
-  const text = queue.shift();
+  const { text, lang } = queue.shift();
   const item = { text, tl: timeline(text), t0: null, start: null, said: -1 };
   current = item; setState("speak");
   caption.className = "";
@@ -409,7 +417,7 @@ function pump() {
   };
   if (!synth || !window.SpeechSynthesisUtterance) { silent(); return; }
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = voice ? voice.lang : "fr-FR"; if (voice) u.voice = voice;
+  const vf = voiceFor(lang); u.lang = vf.v ? vf.v.lang : vf.tag; if (vf.v) u.voice = vf.v;
   u.rate = rate; u.pitch = 1.08;
   u.onstart = () => { if (current === item) item.t0 = item.start = performance.now(); };
   u.onboundary = e => {
@@ -559,6 +567,6 @@ window.MNL = {
   glitch() { glitchUntil = performance.now() + 450; },
   get state() { return uiState; },
   get speaking() { return !!current || queue.length > 0; },
-  voice: { get list() { return voices; }, set(name) { voice = voices.find(x => x.name === name) || null; store.set("nova-voice", name); }, rate(r) { rate = r; store.set("nova-rate", r); } }
+  voice: { get list() { return voices; }, set(name) { voice = voices.find(x => x.name === name) || null; store.set("nova-voice", name); }, rate(r) { rate = r; store.set("nova-rate", r); }, lang(code) { langOverride = code || ""; } }
 };
 })();

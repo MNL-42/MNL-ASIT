@@ -69,14 +69,19 @@
 
     <div class="sheetBody">
       <section id="tab-brain" role="tabpanel">
-        <label for="apiKey">Clé API Groq
-          <input id="apiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gsk_…">
+        <label for="groqKey">Clé Groq
+          <input id="groqKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gsk_…">
         </label>
-        <p class="hint">La clé reste dans ce téléphone et ne part que vers api.groq.com. Crée une clé dédiée dans la console Groq.</p>
-        <label for="model">Modèle
-          <select id="model">
-            <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (texte + caméra)</option>
-          </select>
+        <p class="hint">Crée ta clé avec le palier gratuit de Groq sur <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>, puis colle-la ici. Elle reste dans ce téléphone et ne part que vers api.groq.com. Le palier gratuit a des limites par minute et par jour : si l'une est atteinte, MNLIA essaie automatiquement un autre modèle.</p>
+        <div class="row">
+          <button id="modelsRefresh" type="button">Actualiser les modèles</button>
+          <span id="modelsInfo" class="hint" role="status"></span>
+        </div>
+        <label for="model">Modèle de conversation
+          <select id="model"></select>
+        </label>
+        <label for="visionModel">Modèle de vision (caméra)
+          <select id="visionModel"></select>
         </label>
         <label for="voice">Voix de MNLIA <select id="voice"></select></label>
         <label for="rate">Vitesse de parole <input id="rate" type="range" min="0.75" max="1.35" step="0.05" value="1"></label>
@@ -88,7 +93,7 @@
       </section>
 
       <section id="tab-protocols" role="tabpanel" hidden>
-        <p class="hint">Dis ou écris « active le protocole … » et « désactive le protocole … ». Chaque protocole a ses propres effets.</p>
+        <p class="hint">Active-les en parlant : « active le mur de Jéricho », « mets-toi en mode nuit », « protège la maison », « sois plus brève », « mains libres ». Dis « désactive … » ou « reviens à la normale » pour arrêter.</p>
         <ul id="protoList" class="list"></ul>
         <details id="protoNew">
           <summary id="protoSummary">Nouveau protocole</summary>
@@ -98,10 +103,18 @@
             <label for="pDesc">Description <input id="pDesc" maxlength="160" placeholder="À quoi sert-il ?"></label>
             <label for="pPrompt">Consigne pour MNLIA <textarea id="pPrompt" rows="3" maxlength="600" placeholder="Ex. : réponds toujours en deux mots et préviens-moi si tu vois quelqu'un."></textarea></label>
             <label for="pSay">Phrase à l'activation <input id="pSay" maxlength="120" placeholder="Ex. : Bouclier activé."></label>
+            <label for="pAliases">Autres façons de le dire <input id="pAliases" maxlength="200" placeholder="Ex. : protège la maison, garde la maison"></label>
+            <label for="pTint">Couleur de l'hologramme
+              <select id="pTint">
+                <option value="">Normale</option><option value="rouge">Rouge</option><option value="ambre">Ambre</option><option value="vert">Vert</option><option value="bleu">Bleu</option><option value="violet">Violet</option><option value="rose">Rose</option>
+              </select>
+            </label>
             <div class="checks">
               <label><input type="checkbox" id="pWatch"> Surveillance par la caméra</label>
               <label><input type="checkbox" id="pNoRed"> Écran sans rouge</label>
               <label><input type="checkbox" id="pSilent"> Silencieux (texte seulement)</label>
+              <label><input type="checkbox" id="pDim"> Écran tamisé</label>
+              <label><input type="checkbox" id="pHands"> Mains libres (écoute continue)</label>
               <label><input type="checkbox" id="pNotify"> Prévenir mes connecteurs d'alerte</label>
             </div>
             <div class="row"><button type="submit">Enregistrer</button><button type="button" id="pCancel">Annuler</button></div>
@@ -120,7 +133,7 @@
       </section>
 
       <section id="tab-connectors" role="tabpanel" hidden>
-        <p class="hint">Branche MNLIA à tes plateformes. Elle peut envoyer des messages et des alertes, et utiliser des outils distants.</p>
+        <p class="hint">Branche MNLIA à tes plateformes. Elle peut envoyer des messages et des alertes, et utiliser des outils distants (MCP).</p>
         <ul id="connList" class="list"></ul>
         <details id="connNew">
           <summary>Ajouter un connecteur</summary>
