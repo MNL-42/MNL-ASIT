@@ -34,6 +34,7 @@ const S = {
   active: store.get("active", []),
   connectors: store.get("connectors", [])
 };
+if (!/^qwen\/qwen3\.8-27b$/.test(S.settings.model)) { S.settings.model = "qwen/qwen3.8-27b"; store.set("settings", S.settings); }
 for (const d of DEFAULT_PROTOCOLS) if (!S.protocols.some(p => p.id === d.id) && !store.get("protocols", null)) S.protocols.push(clone(d));
 
 const listeners = [];
@@ -281,7 +282,7 @@ function parse(text) {
 }
 
 /* Consigne et analyse pour la surveillance (modèle rapide, sans MCP) */
-const SENTINEL_MODEL = "claude-haiku-5-5";
+const SENTINEL_MODEL = "qwen/qwen3.8-27b";
 const sentinelSystem = () => "Tu es MNLIA en mode sentinelle. Tu reçois une image de la caméra. Signale uniquement un changement notable ou une chose inhabituelle (personne qui apparaît, mouvement, objet déplacé ou nouveau, porte ou fenêtre, fumée, lumière, animal). Si rien de notable : réponds exactement RAS. Sinon : une seule phrase d'alerte en français, concrète, sans markdown.";
 
 window.Mind = {
