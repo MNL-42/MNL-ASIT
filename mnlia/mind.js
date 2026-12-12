@@ -221,25 +221,49 @@ function groqMessages(messages, systemText) {
 async function chat(messages, o = {}) {
   if (!hasKey()) throw fail("no_key");
   const model = o.model || S.settings.model;
-  const body = {
-    model,
-    messages: groqMessages(messages, o.system),
-    max_completion_tokens: o.maxTokens || 900,
-    stream: true
-  };
-  let res;
-  try {
-    res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: { "content-type": "application/json", "authorization": "Bearer " + S.settings.apiKey.trim() },
-      body: JSON.stringify(body),
-      signal: o.signal
-    });
-  } catch (e) { if (e.name === "AbortError") throw e; throw fail("network"); }
+  const mcp = o.mcp === false ? [] : S.connectors.filter(c => c.type === "mcp" && c.enabled !== false && /^https:\/\//.test(c.url || ""));
+  const headers = { "content-type": "application/json", "authorization": "Bearer " + S.settings.apiKey.trim() };
+  let res, body;
+  if (mcp.length) {
+    const input = messages.map(m => ({
+      type: "message", role: m.role,
+      content: typeof m.content === "string" ? m.content : (m.content || []).map(b =>
+        b.type === "text" ? { type: "input_text", text: b.text } :
+        b.type === "image" && b.source && b.source.type === "base64" ? { type: "input_image", image_url: "data:" + b.source.media_type + ";base64," + b.source.data } : null
+      ).filter(Boolean)
+    }));
+    body = {
+      model, instructions: o.system || system(), input,
+      max_output_tokens: o.maxTokens || 900,
+      tools: mcp.map(c => ({
+        type: "mcp", server_label: c.key || slug(c.name), server_url: c.url,
+        ...(c.token ? { headers: { Authorization: "Bearer " + c.token } } : {}),
+        require_approval: "never"
+      })),
+      stream: false
+    };
+    try {
+      res = await fetch("https://api.groq.com/openai/v1/responses", { method: "POST", headers, body: JSON.stringify(body), signal: o.signal });
+    } catch (e) { if (e.name === "AbortError") throw e; throw fail("network"); }
+  } else {
+    body = { model, messages: groqMessages(messages, o.system), max_completion_tokens: o.maxTokens || 900, stream: true };
+    try {
+      res = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers, body: JSON.stringify(body), signal: o.signal });
+    } catch (e) { if (e.name === "AbortError") throw e; throw fail("network"); }
+  }
   if (!res.ok) {
     let msg = "";
     try { const j = await res.json(); msg = j.error && (j.error.message || j.error.code) || ""; } catch {}
     throw fail(res.status === 401 || res.status === 403 ? "bad_key" : res.status === 429 ? "rate" : res.status === 529 || res.status === 503 ? "busy" : "http", msg);
+  }
+  if (mcp.length) {
+    let data = {};
+    try { data = await res.json(); } catch {}
+    const text = data.output_text || (data.output || []).filter(x => x.type === "message" && x.role === "assistant")
+      .flatMap(x => x.content || []).filter(x => x.type === "output_text").map(x => x.text).join("");
+    if (!text) throw fail("http", data.error && data.error.message || "Réponse Groq vide.");
+    if (o.onText) o.onText(text);
+    return text;
   }
   const reader = res.body.getReader(), dec = new TextDecoder();
   let buf = "", text = "";
