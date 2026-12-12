@@ -10,6 +10,7 @@ const store = {
 const uid = () => Math.random().toString(36).slice(2, 9);
 const norm = s => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const clone = o => JSON.parse(JSON.stringify(o));
+const slug = s => norm(s).replace(/ /g, "-").slice(0, 24) || "srv";
 
 const API = "https://api.groq.com/openai/v1";
 const DEFAULT_MODEL = "openai/gpt-oss-120b", DEFAULT_VISION = "qwen/qwen3.8-27b";
@@ -100,6 +101,8 @@ const S = {
   connectors: store.get("connectors", [])
 };
 /* Migration depuis la version Anthropic : ancienne clé et ancien modèle abandonnés */
+/* L'ancien champ `apiKey` devient `groqKey` s'il contient une clé Groq ; une clé Anthropic est effacée */
+if (!S.settings.groqKey && /^gsk_/.test(String(S.settings.apiKey || "").trim())) S.settings.groqKey = S.settings.apiKey.trim();
 delete S.settings.apiKey;
 if (/^claude/i.test(S.settings.model || "")) S.settings.model = DEFAULT_MODEL;
 if (!S.settings.visionModel || /^claude/i.test(S.settings.visionModel)) S.settings.visionModel = DEFAULT_VISION;
@@ -237,10 +240,14 @@ function command(raw) {
 }
 
 /* ---------- Connecteurs ---------- */
-const TYPES = { webhook: "Webhook", telegram: "Telegram", ntfy: "ntfy", mcp: "MCP (inactif)" };
+const TYPES = { webhook: "Webhook", telegram: "Telegram", ntfy: "ntfy", mcp: "Serveur MCP" };
 const connectors = {
   list: () => S.connectors.slice(),
-  add(c) { c = { ...c, id: uid() }; S.connectors.push(c); persist("connectors"); emit(); return c; },
+  add(c) {
+    c = { ...c, id: uid() };
+    if (c.type === "mcp") c.key = "mcp-" + slug(c.name) + "-" + c.id.slice(0, 3);
+    S.connectors.push(c); persist("connectors"); emit(); return c;
+  },
   update(id, patch) { const c = S.connectors.find(x => x.id === id); if (c) { Object.assign(c, patch); persist("connectors"); emit(); } },
   remove(id) { S.connectors = S.connectors.filter(c => c.id !== id); persist("connectors"); emit(); },
   byName(name) { const n = norm(name); return S.connectors.find(c => norm(c.name) === n) || S.connectors.find(c => norm(c.name).includes(n) || n.includes(norm(c.name))); }
@@ -286,6 +293,7 @@ function system() {
   const fx = protocols.effects();
   const mem = fx.noMemory ? "" : S.memory.slice(-40).map(m => "- " + m.text).join("\n");
   const names = S.connectors.filter(c => c.type !== "mcp").map(c => c.name);
+  const mcp = S.connectors.some(c => c.type === "mcp" && c.enabled !== false);
   const plist = S.protocols.map(p => "- " + p.name + " : " + (p.desc || "") + (S.active.includes(p.id) ? " [ACTIF]" : "")).join("\n");
   return [
     "Tu es MNLIA (on prononce « Mnélia »), une assistante holographique de science-fiction, élégante, posée, précise et chaleureuse, avec une pointe d'humour. Dans tes réponses, écris toujours ton nom « Mnélia ».",
@@ -297,7 +305,7 @@ function system() {
       "\nPour changer l'état d'un protocole, termine ta réponse par [[protocole: NomExact | on]] ou [[protocole: NomExact | off]] (une balise par protocole) et annonce-le en quelques mots. N'en change jamais sans demande claire.",
     fx.noMemory ? "Ne retiens rien : n'ajoute aucune balise [[retenir: …]]." : "Quand l'utilisateur t'apprend un fait durable (préférence, personne, règle, habitude), termine ta réponse par une ligne [[retenir: le fait en une phrase]]. N'en ajoute jamais pour une simple question.",
     names.length ? "Connecteurs d'envoi disponibles : " + names.join(", ") + ". Quand l'utilisateur te demande d'envoyer un message ou de déclencher une action, termine ta réponse par [[envoyer: NomExact | texte à envoyer]] et annonce-le dans ta phrase." : "Aucun connecteur d'envoi n'est configuré.",
-    "Tu ne peux pas consulter internet ni agir sur le téléphone.",
+    mcp ? "Tu disposes d'outils via des serveurs MCP connectés : utilise-les quand c'est utile." : "Tu ne peux pas consulter internet ni agir sur le téléphone.",
     "Si une image est jointe, c'est ce que voit ta caméra en ce moment : décris-le précisément puis analyse (personnes, objets, actions, texte lisible, ambiance, éléments inhabituels) sans rien inventer."
   ].filter(Boolean).join("\n\n");
 }
@@ -349,6 +357,24 @@ async function stream(model, msgs, o) {
   return strip(raw);
 }
 
+/* Serveurs MCP : l'API « Responses » de Groq appelle elle-même les outils du serveur (pas de streaming) */
+async function respond(model, messages, sys, servers, o) {
+  const input = messages.map(m => ({ type: "message", role: m.role, content: typeof m.content === "string" ? m.content
+    : m.content.map(b => b.type === "image" ? { type: "input_image", image_url: "data:" + (b.source.media_type || "image/jpeg") + ";base64," + b.source.data } : { type: "input_text", text: b.text }) }));
+  const body = { model, instructions: sys, input, max_output_tokens: o.maxTokens || 1200, stream: false,
+    tools: servers.map(c => ({ type: "mcp", server_label: c.key || slug(c.name), server_url: c.url, ...(c.token ? { headers: { Authorization: "Bearer " + c.token } } : {}), require_approval: "never" })) };
+  let res;
+  try { res = await fetch(API + "/responses", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + S.settings.groqKey.trim() }, body: JSON.stringify(body), signal: o.signal }); }
+  catch (e) { if (e.name === "AbortError") throw e; throw fail("network"); }
+  if (!res.ok) { let msg = ""; try { const j = await res.json(); msg = (j.error && (j.error.message || j.error.code)) || ""; } catch {} throw fail(res.status === 401 ? "bad_key" : "http", msg); }
+  let data = {}; try { data = await res.json(); } catch {}
+  const raw = data.output_text || (data.output || []).filter(x => x.type === "message" && x.role === "assistant").flatMap(x => x.content || []).filter(x => x.type === "output_text").map(x => x.text).join("");
+  const text = strip(raw || "");
+  if (!text) throw fail("http", (data.error && data.error.message) || "Réponse Groq vide.");
+  if (o.onText) o.onText(text);
+  return text;
+}
+
 async function chat(messages, o = {}) {
   if (!hasKey()) throw fail("no_key");
   const hasImg = messages.some(m => Array.isArray(m.content) && m.content.some(b => b.type === "image"));
@@ -361,6 +387,11 @@ async function chat(messages, o = {}) {
     else { const t = last.content.find(b => b.type === "text"); if (t) t.text = pre + t.text; else last.content.unshift({ type: "text", text: pre }); }
   } else msgs = [{ role: "system", content: sys }, ...msgs];
   const tries = o.models || chain(hasImg);
+  const servers = o.mcp === false ? [] : S.connectors.filter(c => c.type === "mcp" && c.enabled !== false && /^https:\/\//.test(c.url || ""));
+  if (servers.length) {
+    try { return await respond(tries[0], messages, sys, servers, o); }
+    catch (e) { if (e.name === "AbortError" || e.code === "bad_key") throw e; if (o.onMcpFail) o.onMcpFail(e); }
+  }
   let last;
   for (const model of tries) {
     try {

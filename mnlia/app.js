@@ -72,6 +72,7 @@ async function ask(q, o = {}) {
     const text = await M.chat(history, {
       signal: ctl.signal,
       onFallback: m => toast("Modèle de secours utilisé : " + m),
+      onMcpFail: e => toast("Outils MCP indisponibles" + (e.detail ? " (" + e.detail.slice(0, 80) + ")" : "") + " : réponse sans eux."),
       onText: t => { if (my !== turn) return; const cut = t.indexOf("[["); from = flush(cut >= 0 ? t.slice(0, cut) : t, from, false); }
     });
     if (my !== turn) return;
@@ -238,7 +239,7 @@ async function watchTick() {
   try {
     const img = snap(768, .65);
     const txt = (await M.chat([{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: "Dernière observation : " + (W.lastText || "aucune") + ". Que se passe-t-il maintenant ?" }] }],
-      { system: M.sentinelSystem(M.effects().watchPrompt), maxTokens: 220 })).trim();
+      { system: M.sentinelSystem(M.effects().watchPrompt), maxTokens: 220, mcp: false })).trim();
     if (/^RAS\b/i.test(txt)) W.lastText = "RAS";
     else if (M.norm(txt) !== M.norm(W.lastText)) { W.lastText = txt; H.glitch(); say(txt); M.alert("Sentinelle MNLIA : " + txt, img); }
   } catch (e) {
@@ -265,8 +266,10 @@ if (SR) {
   const mic = $("mic"); mic.hidden = false;
   let rec = null, listening = false, hf = false, hfTimer = 0, gotSpeech = false;
   const sheetOpen = () => !$("sheet").hidden;
-  function start() {
+  function start(auto) {
     if (listening) return;
+    /* En mains libres on n'écrase jamais ce que l'utilisateur est en train de taper */
+    if (auto && (input.value.trim() || document.activeElement === input)) return schedule(1200);
     input.value = ""; gotSpeech = false;
     rec = new SR(); rec.lang = "fr-FR"; rec.interimResults = true; rec.continuous = false;
     rec.onstart = () => { listening = true; mic.setAttribute("aria-pressed", "true"); H.setState("listen"); };
@@ -289,7 +292,7 @@ if (SR) {
     hfTimer = setTimeout(() => {
       if (!hf) return;
       if (listening || thinking || H.speaking || document.hidden || sheetOpen() || H.state !== "idle") return schedule(700);
-      start();
+      start(true);
     }, ms);
   }
   mic.onclick = () => {
@@ -431,7 +434,8 @@ $("memClear").onclick = () => { if (M.memory.list().length && confirm("Effacer t
 const HINTS = {
   telegram: "Crée un bot avec @BotFather pour obtenir le jeton. Écris-lui un message, puis ouvre api.telegram.org/bot<jeton>/getUpdates pour lire ton identifiant de chat.",
   ntfy: "Installe l'appli ntfy, abonne-toi à un sujet secret de ton choix et saisis le même sujet ici.",
-  webhook: "Colle l'adresse d'un webhook (Zapier « Catch Hook », Make, n8n, IFTTT, Home Assistant). MNLIA y envoie du JSON ; le navigateur ne peut pas lire la réponse."
+  webhook: "Colle l'adresse d'un webhook (Zapier « Catch Hook », Make, n8n, IFTTT, Home Assistant). MNLIA y envoie du JSON ; le navigateur ne peut pas lire la réponse.",
+  mcp: "Adresse https d'un serveur MCP distant et, si besoin, son jeton. Groq appelle ses outils pendant la conversation (fonction en bêta : si le serveur ne répond pas, MNLIA répond sans lui)."
 };
 function syncConnForm() {
   const t = $("cType").value;
@@ -443,8 +447,12 @@ function renderConnectors() {
   const items = M.connectors.list();
   $("connList").replaceChildren(...(items.length ? items.map(c => {
     const acts = el("div", { className: "acts" }, el("span", { className: "badge", textContent: M.TYPES[c.type] || c.type }));
-    if (c.type === "mcp") acts.append(el("span", { className: "desc", textContent: "Ne fonctionne pas avec Groq." }));
-    else {
+    if (c.type === "mcp") {
+      const sw = el("button", { type: "button", className: "switch" });
+      sw.setAttribute("role", "switch"); sw.setAttribute("aria-checked", String(c.enabled !== false)); sw.setAttribute("aria-label", "Activer " + c.name);
+      sw.onclick = () => M.connectors.update(c.id, { enabled: c.enabled === false });
+      acts.append(sw);
+    } else {
       if (c.alerts) acts.append(el("span", { className: "badge", textContent: "alertes" }));
       const test = el("button", { type: "button", textContent: "Tester" });
       test.onclick = async () => { test.disabled = true; try { toast(c.name + " : " + await M.send(c, "Test de connexion depuis MNLIA.")); } catch (e) { toast(c.name + " : " + e.message); } test.disabled = false; };
@@ -459,10 +467,11 @@ function renderConnectors() {
 $("connForm").onsubmit = e => {
   e.preventDefault();
   const type = $("cType").value, name = $("cName").value.trim(), c = { type, name };
-  if (type === "webhook") { c.url = $("cUrl").value.trim(); if (!/^https:\/\//.test(c.url)) return toast("L'adresse doit commencer par https://"); }
+  if (type === "webhook" || type === "mcp") { c.url = $("cUrl").value.trim(); if (!/^https:\/\//.test(c.url)) return toast("L'adresse doit commencer par https://"); }
+  if (type === "mcp") { c.token = $("cMcpToken").value.trim(); c.enabled = true; }
   if (type === "telegram") { c.token = $("cToken").value.trim(); c.chatId = $("cChat").value.trim(); if (!c.token || !c.chatId) return toast("Jeton et identifiant de chat obligatoires."); }
   if (type === "ntfy") { c.topic = $("cTopic").value.trim(); c.server = $("cServer").value.trim(); if (!c.topic) return toast("Le sujet est obligatoire."); }
-  c.alerts = $("cAlerts").checked;
+  if (type !== "mcp") c.alerts = $("cAlerts").checked;
   M.connectors.add(c);
   $("connForm").reset(); syncConnForm(); $("connNew").open = false; toast("Connecteur ajouté : " + name + ".");
 };

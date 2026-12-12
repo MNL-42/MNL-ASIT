@@ -1,5 +1,5 @@
 /* MNLIA — service worker : l'application se lance hors ligne (la conversation, elle, a besoin du réseau). */
-const CACHE = "mnlia-v2";
+const CACHE = "mnlia-v4";
 const SHELL = ["./", "./index.html", "./style.css", "./mind.js", "./holo.js", "./app.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
 /* À l'installation on va chercher des copies neuves, sans passer par le cache HTTP de GitHub Pages */
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => fetch(new Request(u, { cache: "reload" })).then(r => { if (r.ok) return c.put(u, r); }).catch(() => {})))).then(() => self.skipWaiting())));

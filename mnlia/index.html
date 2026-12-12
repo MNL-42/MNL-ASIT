@@ -133,7 +133,7 @@
       </section>
 
       <section id="tab-connectors" role="tabpanel" hidden>
-        <p class="hint">Branche MNLIA à tes plateformes. Elle peut envoyer des messages et des alertes.</p>
+        <p class="hint">Branche MNLIA à tes plateformes. Elle peut envoyer des messages et des alertes, et utiliser des outils distants (MCP).</p>
         <ul id="connList" class="list"></ul>
         <details id="connNew">
           <summary>Ajouter un connecteur</summary>
@@ -143,14 +143,16 @@
                 <option value="telegram">Telegram (messages et photos)</option>
                 <option value="ntfy">ntfy (notifications sur le téléphone)</option>
                 <option value="webhook">Webhook (Zapier, Make, n8n, IFTTT, Home Assistant…)</option>
+                <option value="mcp">Serveur MCP distant (Gmail, Notion, GitHub…)</option>
               </select>
             </label>
             <label for="cName">Nom <input id="cName" required maxlength="30" placeholder="Ex. : Telegram perso"></label>
-            <label data-for="webhook" for="cUrl">Adresse https <input id="cUrl" type="url" placeholder="https://…"></label>
+            <label data-for="webhook mcp" for="cUrl">Adresse https <input id="cUrl" type="url" placeholder="https://…"></label>
             <label data-for="telegram" for="cToken">Jeton du bot <input id="cToken" autocomplete="off" placeholder="123456:ABC…"></label>
             <label data-for="telegram" for="cChat">Identifiant du chat <input id="cChat" autocomplete="off" placeholder="123456789"></label>
             <label data-for="ntfy" for="cTopic">Sujet ntfy <input id="cTopic" autocomplete="off" placeholder="mnlia-mon-secret-42"></label>
             <label data-for="ntfy" for="cServer">Serveur (facultatif) <input id="cServer" type="url" placeholder="https://ntfy.sh"></label>
+            <label data-for="mcp" for="cMcpToken">Jeton d'accès (facultatif) <input id="cMcpToken" autocomplete="off"></label>
             <div class="checks" data-for="telegram ntfy webhook"><label><input type="checkbox" id="cAlerts" checked> Utiliser pour les alertes</label></div>
             <p class="hint" id="cHint"></p>
             <div class="row"><button type="submit">Ajouter</button></div>

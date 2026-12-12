@@ -67,6 +67,7 @@ Effets disponibles pour tes propres protocoles : surveillance par la caméra, é
 | Telegram | Messages et photos d'alerte vers ton chat (bot créé avec @BotFather). |
 | ntfy | Notifications sur le téléphone, sans compte. |
 | Webhook | Zapier, Make, n8n, IFTTT, Home Assistant… MNLIA envoie du JSON. Le navigateur ne peut pas lire la réponse. |
+| Serveur MCP distant | Outils d'un service (Gmail, Notion, GitHub…) utilisables pendant la conversation, via l'API « Responses » de Groq (bêta). Adresse `https` obligatoire. Si le serveur ou l'API ne répond pas, MNLIA répond sans les outils. |
 
 Pour envoyer quelque chose, dis par exemple : « envoie-moi un message sur Telegram : je rentre à 18 h ».
 
@@ -77,7 +78,5 @@ Pour envoyer quelque chose, dis par exemple : « envoie-moi un message sur Teleg
 - `mind.js` : API Groq, modèles, mémoire, protocoles, connecteurs.
 - `app.js` : conversation, caméra, surveillance, réglages.
 - `sw.js`, `manifest.webmanifest`, `icons/` : PWA.
-
-Les anciens connecteurs MCP (version Claude) restent listés mais inactifs : Groq ne les gère pas. Tu peux les supprimer.
 
 L'hologramme est un personnage original.
