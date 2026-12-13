@@ -102,3 +102,22 @@ body.nored .danger{border-color:var(--edge)}
 @media (prefers-reduced-motion:reduce){.switch::after{transition:none}#app::before{transition:none}}
 .hint a{color:var(--holo)}
 .row>.hint{flex:1;min-width:0;align-self:center}
+
+/* cartes holographiques flottantes : météo, rappels, recherche, systèmes */
+#cards{position:absolute;z-index:2;right:max(12px,env(safe-area-inset-right,0px));top:calc(max(14px,env(safe-area-inset-top,0px)) + 66px);width:min(46vw,200px);display:grid;gap:8px;pointer-events:none}
+.hcard{position:relative;padding:10px 12px 11px;background:var(--glass);border:1px solid var(--edge);border-radius:2px;backdrop-filter:blur(3px);animation:scanin .55s cubic-bezier(.2,.8,.2,1) both;transition:opacity .5s,transform .5s}
+.hcard::before,.hcard::after{content:"";position:absolute;width:9px;height:9px;border:2px solid var(--holo)}
+.hcard::before{left:-2px;top:-2px;border-right:0;border-bottom:0}
+.hcard::after{right:-2px;bottom:-2px;border-left:0;border-top:0}
+.hcard.out{opacity:0;transform:translateX(14px)}
+.hcard .ct{font:600 10px/1.2 var(--hud);letter-spacing:.14em;color:var(--holo)}
+.hcard .cb{font:600 34px/1.05 var(--hud);color:var(--fg);margin-top:4px;text-shadow:0 0 14px color-mix(in srgb,var(--holo) 60%,transparent)}
+.hcard .cl{font-size:12px;line-height:1.4;color:var(--mute);margin-top:3px;overflow-wrap:anywhere}
+.hcard .cl:first-of-type{color:var(--fg)}
+@keyframes scanin{from{clip-path:inset(0 0 100% 0);opacity:0}to{clip-path:inset(0 0 0 0);opacity:1}}
+@media (prefers-reduced-motion:reduce){.hcard{animation:none}}
+.sheetBody h3{margin:6px 0 0;font:600 13px var(--hud);letter-spacing:.12em;color:var(--holo)}
+.diag{margin:0;padding:10px;min-height:3.2em;max-height:14em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 var(--txt);color:var(--fg);background:#06202a;border:1px solid var(--edge);border-radius:3px;-webkit-user-select:text;user-select:text}
+.sched{align-items:flex-end}
+.sched>label{flex:1;min-width:8rem}
+details>label{padding-top:2px}

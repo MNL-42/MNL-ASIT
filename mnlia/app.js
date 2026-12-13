@@ -1,23 +1,26 @@
-/* MNLIA — application : conversation, caméra (double tap), surveillance, protocoles, réglages. */
+/* MNLIA — application : conversation, outils, caméra (double tap), surveillance, protocoles, voix, réglages. */
 (() => {
 "use strict";
 const $ = id => document.getElementById(id);
-const M = window.Mind, H = window.MNL;
+const M = window.Mind, H = window.MNL, T = window.Tools, V = window.Voice, E = window.Ear;
 const app = $("app"), input = $("msg"), form = $("form"), video = $("camVideo"), snapCv = $("snap");
 const synth = window.speechSynthesis;
-let awake = false, wakeLock = null, turn = 0, ctl = null, acc = "", thinking = false;
-const history = [];
+let awake = false, wakeLock = null, turn = 0, ctl = null, acc = "", thinking = false, curEmo = "", lastSpoke = 0;
+const history = M.convo.load();
 const DEFAULT_LOOK = "Regarde ce que ma caméra voit : décris-le, puis analyse la scène.";
 
 /* ---------- Petits outils ---------- */
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props || {}); for (const k of kids.flat()) if (k) e.append(k); return e; };
 let toastT = 0;
-function toast(t) { const n = $("toast"); n.textContent = t; n.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { n.hidden = true; }, 4600); }
+function toast(t) { const n = $("toast"); n.textContent = t; n.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { n.hidden = true; }, 5200); }
 const isSilent = () => M.effects().silent;
-function say(text) { if (!text) return; if (isSilent()) H.show(text); else H.enqueue(text); }
-function unlockVoice() { if (synth && window.SpeechSynthesisUtterance) { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; synth.speak(u); } catch {} } }
+function say(text, emo) { if (!text) return; if (isSilent()) H.show(text); else H.enqueue(text, { emo }); }
+function unlockVoice() {
+  if (V) V.unlock();
+  if (synth && window.SpeechSynthesisUtterance) { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; synth.speak(u); } catch {} }
+}
 const clean = s => s.replace(/[*_#`>|]/g, "").replace(/\p{Extended_Pictographic}|️/gu, "").replace(/\s+/g, " ");
-function out(s) { s = s.trim(); if (!s) return; if (isSilent()) { acc = (acc + " " + s).trim(); H.show(acc); } else H.enqueue(s); }
+function out(s) { s = s.trim(); if (!s) return; if (isSilent()) { acc = (acc + " " + s).trim(); H.show(acc); } else H.enqueue(s, { emo: curEmo }); }
 function flush(text, from, final) {
   const re = /[.!?…]+["»)]?(?=\s)|\n/g;
   re.lastIndex = from;
@@ -26,59 +29,101 @@ function flush(text, from, final) {
   if (final) { out(clean(text.slice(from))); from = text.length; }
   return from;
 }
+H.onVoiceNotice(t => toast(t));
 function errorCopy(e, vision) {
   switch (e.code) {
-    case "no_key": return "Il me faut votre clé Groq pour réfléchir. Ouvrez les réglages.";
-    case "bad_key": return "Ma clé Groq est refusée. Vérifiez-la dans les réglages.";
-    case "rate": return "J'ai atteint la limite gratuite de Groq pour le moment. Réessayez dans un instant, ou choisissez un autre modèle.";
-    case "too_large": return "L'image est trop lourde pour ce modèle. Réessayez.";
-    case "model": return "Ce modèle n'est pas accessible avec votre compte. Choisissez-en un autre dans les réglages.";
-    case "bad_request": return vision ? "Ce modèle n'a pas pu lire l'image. Choisissez un autre modèle de vision dans les réglages." : "Ce modèle n'a pas accepté la demande. Essayez-en un autre dans les réglages.";
-    case "busy": return "Mon cerveau est surchargé. Réessayez dans un instant.";
-    case "network": return "Je n'arrive pas à joindre mon cerveau. Vérifiez la connexion.";
+    case "no_key": return "Il me faut ta clé Groq pour réfléchir. Ouvre les réglages.";
+    case "bad_key": return "Ma clé Groq est refusée. Vérifie-la dans les réglages.";
+    case "rate": return "J'ai atteint la limite gratuite de Groq pour le moment. Réessaie dans un instant, ou choisis un autre modèle.";
+    case "too_large": return "La demande est trop lourde pour ce modèle. Réessaie avec une question plus courte.";
+    case "model": return "Ce modèle n'est pas accessible avec ton compte. Choisis-en un autre dans les réglages.";
+    case "bad_request": return vision ? "Ce modèle n'a pas pu lire l'image. Choisis un autre modèle de vision dans les réglages." : "Ce modèle n'a pas accepté la demande. Essaie-en un autre dans les réglages.";
+    case "busy": return "Mon cerveau est surchargé. Réessaie dans un instant.";
+    case "network": return "Je n'arrive pas à joindre mon cerveau. Vérifie la connexion.";
     default: return "Je n'ai pas réussi à répondre.";
   }
+}
+
+/* ---------- Cartes holographiques flottantes ---------- */
+function card(o) {
+  const box = $("cards");
+  while (box.children.length >= 3) box.firstChild.remove();
+  const c = el("div", { className: "hcard" }, el("div", { className: "ct", textContent: o.title || "" }), o.big ? el("div", { className: "cb", textContent: o.big }) : null, ...(o.lines || []).map(l => el("div", { className: "cl", textContent: l })));
+  box.append(c);
+  setTimeout(() => { c.classList.add("out"); setTimeout(() => c.remove(), 600); }, o.ttl || 8000);
+}
+T.hooks.card = card;
+function userName() {
+  for (const m of M.memory.list()) { const r = m.text.match(/(?:s'appelle|pr[ée]nom (?:est|:)|se nomme|nom est)\s+([A-ZÀ-Ý][\p{L}'-]+)/u); if (r) return r[1]; }
+  return "";
+}
+function bootCard() {
+  const eng = V ? V.describe("fr") : "navigateur", mem = M.memory.list().length, act = M.effects().names.length;
+  card({ title: "MNLIA · SYSTÈMES", lines: ["Cerveau : " + (M.hasKey() ? M.settings.get().model.split("/").pop() : "clé manquante"), "Voix : " + eng, "Mémoire : " + mem + " souvenir" + (mem > 1 ? "s" : ""), "Protocoles actifs : " + act], ttl: 5500 });
 }
 
 /* ---------- Réveil ---------- */
 function keepOn() { if (navigator.wakeLock && document.visibilityState === "visible") navigator.wakeLock.request("screen").then(l => { wakeLock = l; }).catch(() => {}); }
 function wake() {
   if (awake) return false;
-  awake = true; H.glitch(); $("wake").hidden = true; form.hidden = false; keepOn(); applyEffects();
+  awake = true; H.glitch(); $("wake").hidden = true; form.hidden = false; keepOn(); applyEffects(); checkSchedule(true);
   return true;
 }
 function greet() {
   H.stopSpeech();
-  say("Bonjour. Je suis Mnélia.");
-  if (M.hasKey()) say("Posez-moi une question, ou touchez deux fois l'écran pour que je regarde. Dites aussi : active un protocole.");
-  else { say("Pour que je puisse réfléchir, ajoutez votre clé Groq dans les réglages."); setTimeout(() => openSheet("brain"), 1500); }
+  const h = new Date().getHours(), nm = userName();
+  H.emotion("joie", .8, 4000);
+  say((h < 5 || h >= 18 ? "Bonsoir" : "Bonjour") + (nm ? " " + nm : "") + ". Je suis Mnélia.");
+  if (M.hasKey()) say("Je t'écoute. Touche deux fois l'écran pour que je regarde, ou demande-moi ce que tu veux.");
+  else { say("Pour que je puisse réfléchir, ajoute ta clé Groq dans les réglages."); setTimeout(() => openSheet("brain"), 1500); }
+  bootCard();
+  if (V && V.route("fr") === "browser" && !isSilent()) setTimeout(() => toast("Astuce : une clé ElevenLabs gratuite (Réglages > Voix) donne à Mnélia une vraie voix française."), 3500);
 }
 $("wake").onclick = () => { unlockVoice(); wake(); greet(); };
 document.addEventListener("visibilitychange", () => { if (awake) keepOn(); if (document.hidden) { H.stopSpeech(); H.setState("idle"); } });
 
 /* ---------- Conversation ---------- */
+const quota = { text: "" };
+function noteQuota(h) {
+  const g = k => h.get(k), t = g("x-ratelimit-remaining-tokens"), r = g("x-ratelimit-remaining-requests");
+  if (t == null && r == null) return;
+  quota.text = "Quota Groq (ce modèle) : " + (t != null ? t + " jetons" : "") + (t != null && r != null ? " et " : "") + (r != null ? r + " requêtes" : "") + " restants.";
+  const q = $("quota"); if (q) q.textContent = quota.text;
+}
 async function ask(q, o = {}) {
   const my = ++turn;
   if (ctl) ctl.abort();
-  ctl = new AbortController(); acc = ""; thinking = true;
+  ctl = new AbortController(); acc = ""; thinking = true; curEmo = "";
   H.stopSpeech(); H.setState(o.image ? "see" : "think"); H.show(o.display || q, "you");
+  if (M.settings.get().emotions !== false) H.emotion(o.image ? "curiosite" : "reflexion", .7, 9000);
   if (!M.hasKey()) { thinking = false; say(errorCopy({ code: "no_key" })); H.setState("idle"); openSheet("brain"); return; }
   for (const m of history) if (Array.isArray(m.content)) m.content = m.content.filter(b => b.type === "text").map(b => b.text).join(" ") + " (image envoyée)";
   history.push({ role: "user", content: o.image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: o.image } }, { type: "text", text: q }] : q });
-  while (history.length > 12) history.shift();
-  while (history.length && history[0].role !== "user") history.shift();
+  while (history.length > 10) M.convo.drop(history.shift());
+  while (history.length && history[0].role !== "user") M.convo.drop(history.shift());
   let from = 0;
+  const feed = t => {
+    const p = M.parse(t);
+    if (p.emotion && !curEmo) { curEmo = p.emotion; if (M.settings.get().emotions !== false) H.emotion(curEmo, 1, 9000); }
+    return p;
+  };
   try {
     const text = await M.chat(history, {
       signal: ctl.signal,
+      tools: o.image ? null : { defs: T.defs, run: T.run },
       onFallback: m => toast("Modèle de secours utilisé : " + m),
       onMcpFail: e => toast("Outils MCP indisponibles" + (e.detail ? " (" + e.detail.slice(0, 80) + ")" : "") + " : réponse sans eux."),
-      onText: t => { if (my !== turn) return; const cut = t.indexOf("[["); from = flush(cut >= 0 ? t.slice(0, cut) : t, from, false); }
+      onNoTools: () => toast("Ce modèle ne sait pas utiliser les outils : réponse sans eux."),
+      onHeaders: noteQuota,
+      onRound: () => { from = 0; },
+      onTool: (name, args) => { if (my === turn) { H.setState("think"); H.status(T.labels[name] || "Je réfléchis…"); } },
+      onText: t => { if (my !== turn) return; from = flush(feed(t).clean, from, false); }
     });
     if (my !== turn) return;
     thinking = false;
-    const p = M.parse(text);
+    const p = feed(text);
     history.push({ role: "assistant", content: p.clean || text });
+    M.convo.save(history);
     flush(p.clean, from, true);
     if (!M.effects().noMemory) for (const f of p.remember) if (M.memory.add(f)) toast("Mémorisé : " + f);
     for (const s of p.sends) M.sendByName(s.to, s.text).then(r => toast(s.to + " : " + r)).catch(e => toast(s.to + " : " + e.message));
@@ -92,8 +137,8 @@ async function ask(q, o = {}) {
     if (my !== turn || e.name === "AbortError") return;
     thinking = false;
     history.pop();
-    say(errorCopy(e, !!o.image));
-    if (e.detail) toast(e.detail.slice(0, 160));
+    say(errorCopy(e, !!o.image), "souci");
+    if (e.detail) toast(String(e.detail).slice(0, 160));
     if (e.code === "bad_key") openSheet("brain");
     H.setState("idle");
   }
@@ -106,10 +151,10 @@ function runCommand(c) {
     case "on": activate(c.p); break;
     case "off": deactivate(c.p); break;
     case "offAll": { const ids = M.protocols.activeIds(); ids.forEach(id => M.protocols.deactivate(id)); say(ids.length ? "Retour à la normale. Tous les protocoles sont désactivés." : "Aucun protocole n'est actif."); break; }
-    case "unknown": say("Je ne connais pas de protocole « " + c.name + " ». Vous pouvez le créer dans les réglages."); break;
+    case "unknown": say("Je ne connais pas de protocole « " + c.name + " ». Tu peux le créer dans les réglages."); break;
     case "camera": if (c.on) look(); else { camClose(); say("Caméra fermée."); } break;
     case "look": look(); break;
-    case "remember": if (M.effects().noMemory) say("Mode confidentiel : je ne retiens rien."); else { M.memory.add(c.text); say("C'est noté. Je m'en souviendrai."); } break;
+    case "remember": if (M.effects().noMemory) say("Mode confidentiel : je ne retiens rien."); else { M.memory.add(c.text); say("C'est noté. Je m'en souviendrai.", "tendresse"); } break;
   }
 }
 function handle(q) {
@@ -121,9 +166,11 @@ form.onsubmit = e => { e.preventDefault(); const q = input.value.trim(); if (!q)
 
 /* ---------- Protocoles ---------- */
 function activate(p, o = {}) {
+  const fx = p.fx || {};
+  /* Protocole à action unique (Briefing) : il se lance, sans rester « actif » */
+  if (fx.once && fx.ask) { if (!o.quiet) { unlockVoice(); wake(); ask(fx.ask, { display: p.name + "…" }); } return; }
   const was = M.protocols.isActive(p.id);
   M.protocols.activate(p.id);
-  const fx = p.fx || {};
   if (!o.quiet) say(p.say == null ? p.name + " activé." : p.say);
   else if (!was) toast(p.name + " activé.");
   if (!was && p.notify) M.alert("Protocole " + p.name + " activé.").then(r => { if (r.total) toast("Alerte envoyée à " + r.sent + " connecteur(s) sur " + r.total + "."); });
@@ -136,6 +183,14 @@ function deactivate(p, o = {}) {
   if (!o.quiet) say(p.name + (was ? " désactivé." : " n'était pas actif."));
   else if (was) toast(p.name + " désactivé.");
 }
+T.hooks.protocol = (name, on) => {
+  const p = M.protocols.find(name) || M.protocols.list().find(x => M.norm(x.name).includes(M.norm(name)));
+  if (!p) return "Protocole inconnu : " + name + ". Disponibles : " + M.protocols.list().map(x => x.name).join(", ") + ".";
+  const fx = p.fx || {};
+  if (fx.once && fx.ask) return on ? "Fais-le maintenant, directement dans ta réponse : " + fx.ask : p.name + " n'a rien à désactiver.";
+  if (on) activate(p, { quiet: true }); else deactivate(p, { quiet: true });
+  return p.name + (on ? " activé." : " désactivé.");
+};
 function applyEffects() {
   const f = M.effects(), root = document.documentElement;
   H.flags.noRed = f.noRed; document.body.classList.toggle("nored", f.noRed);
@@ -151,6 +206,46 @@ function applyEffects() {
 }
 M.on(() => { applyEffects(); renderMemory(); renderConnectors(); });
 
+/* Protocoles à horaires : activés et désactivés tout seuls à l'heure dite, tant que l'appli est ouverte */
+const schedState = {};
+const mins = hhmm => { const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || ""); return m ? +m[1] * 60 + +m[2] : null; };
+function checkSchedule(first) {
+  if (!awake) return;
+  const d = new Date(), n = d.getHours() * 60 + d.getMinutes();
+  for (const p of M.protocols.list()) {
+    const a = mins(p.schedule && p.schedule.on), b = mins(p.schedule && p.schedule.off);
+    if (a == null && b == null) continue;
+    if (p.fx && p.fx.once) {
+      const day = d.toDateString();
+      if (a != null && n >= a && n < a + 15 && schedState[p.id] !== day) { schedState[p.id] = day; activate(p); }
+      continue;
+    }
+    const inside = a != null && b != null ? (a <= b ? n >= a && n < b : n >= a || n < b) : a != null ? n >= a : n < b;
+    if (schedState[p.id] === inside) continue;
+    const firstRun = schedState[p.id] === undefined; schedState[p.id] = inside;
+    if (firstRun && !inside) continue;
+    if (inside && !M.protocols.isActive(p.id)) activate(p, { quiet: true });
+    else if (!inside && M.protocols.isActive(p.id)) deactivate(p, { quiet: true });
+  }
+}
+/* Rappels : vérifiés toutes les quelques secondes */
+function notify(title, body) {
+  try {
+    if ("Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) navigator.serviceWorker.ready.then(r => r.showNotification(title, { body, icon: "icons/icon-192.png", vibrate: [200, 100, 200] }));
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  } catch {}
+}
+function checkReminders() {
+  for (const r of T.reminders.due()) {
+    card({ title: "RAPPEL", big: "", lines: [r.text], ttl: 15000 });
+    notify("MNLIA", r.text);
+    if (awake) { H.glitch(); say("Rappel : " + r.text, "joie"); } else toast("Rappel : " + r.text);
+    renderReminders();
+  }
+}
+setInterval(() => { checkReminders(); checkSchedule(); }, 5000);
+setInterval(() => { if (H.speaking || thinking) lastSpoke = Date.now(); }, 400);   /* pour la fenêtre de conversation du mot d'éveil */
+
 /* SOS : position + photo envoyées aux connecteurs d'alerte */
 async function sos() {
   let where = "position indisponible";
@@ -162,9 +257,9 @@ async function sos() {
   }
   const img = cam.stream ? snap(768, .65) : null;
   const r = await M.alert("SOS MNLIA — " + new Date().toLocaleString("fr-FR") + "\nPosition : " + where, img);
-  if (!r.total) { say("Aucun connecteur d'alerte n'est configuré. Appelez les secours directement si besoin."); toast("SOS : ajoute un connecteur d'alerte dans les réglages."); }
+  if (!r.total) { say("Aucun connecteur d'alerte n'est configuré. Appelle les secours directement si besoin."); toast("SOS : ajoute un connecteur d'alerte dans les réglages."); }
   else if (r.sent) toast("SOS envoyé à " + r.sent + " connecteur(s) sur " + r.total + ".");
-  else say("Je n'ai pas réussi à envoyer l'alerte. Appelez les secours directement.");
+  else say("Je n'ai pas réussi à envoyer l'alerte. Appelle les secours directement.");
 }
 
 /* ---------- Caméra ---------- */
@@ -175,7 +270,7 @@ async function camOpen() {
   try {
     cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: cam.facing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
   } catch (e) {
-    say(e && e.name === "NotAllowedError" ? "L'accès à la caméra est refusé. Autorisez-le dans les réglages du navigateur." : "Je n'arrive pas à ouvrir la caméra.");
+    say(e && e.name === "NotAllowedError" ? "L'accès à la caméra est refusé. Autorise-le dans les réglages du navigateur." : "Je n'arrive pas à ouvrir la caméra.");
     return false;
   }
   video.srcObject = cam.stream; await video.play().catch(() => {});
@@ -202,6 +297,15 @@ async function look(q) {
   if (!img) { say("Je n'obtiens pas d'image."); H.setState("idle"); return; }
   ask(q || M.effects().lookPrompt || DEFAULT_LOOK, { image: img, display: "Je regarde…" });
 }
+/* Outil « look » : le cerveau texte demande ce que voit la caméra, la vision répond en texte */
+T.hooks.look = async q => {
+  if (!(await camOpen())) return "La caméra n'est pas accessible.";
+  await new Promise(r => setTimeout(r, video.videoWidth ? 200 : 900));
+  const img = snap(900, .7);
+  if (!img) return "Je n'obtiens pas d'image de la caméra.";
+  return await M.chat([{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: q || "Décris précisément ce que tu vois." }] }],
+    { system: "Tu décris précisément et factuellement ce que montre l'image, en français, 90 mots maximum, sans rien inventer.", maxTokens: 320, mcp: false, tools: null });
+};
 function toggleCam() { unlockVoice(); wake(); if (cam.stream) { camClose(); H.setState("idle"); } else look(); }
 $("camSee").onclick = () => { unlockVoice(); look(); };
 $("camFlip").onclick = camFlip;
@@ -239,9 +343,9 @@ async function watchTick() {
   try {
     const img = snap(768, .65);
     const txt = (await M.chat([{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: "Dernière observation : " + (W.lastText || "aucune") + ". Que se passe-t-il maintenant ?" }] }],
-      { system: M.sentinelSystem(M.effects().watchPrompt), maxTokens: 220, mcp: false })).trim();
+      { system: M.sentinelSystem(M.effects().watchPrompt), maxTokens: 220, mcp: false, tools: null })).trim();
     if (/^RAS\b/i.test(txt)) W.lastText = "RAS";
-    else if (M.norm(txt) !== M.norm(W.lastText)) { W.lastText = txt; H.glitch(); say(txt); M.alert("Sentinelle MNLIA : " + txt, img); }
+    else if (M.norm(txt) !== M.norm(W.lastText)) { W.lastText = txt; H.glitch(); H.emotion("souci", .9, 6000); say(txt, "souci"); M.alert("Sentinelle MNLIA : " + txt, img); }
   } catch (e) {
     if (e.code === "bad_key" || e.code === "no_key") { watchStop(true); say(errorCopy(e)); }
     else if (e.code === "rate") { W.lastAI = Date.now() + 45000; toast("Limite Groq atteinte : la surveillance ralentit un moment."); }
@@ -253,60 +357,101 @@ async function watchTick() {
 let lastTap = 0, lx = 0, ly = 0;
 app.addEventListener("pointerup", e => {
   if (e.target.closest("button,input,select,textarea,label,summary,a,#sheet,#cam,form")) return;
-  const t = performance.now();
+  const t = e.timeStamp;   /* l'heure réelle du toucher : fiable même si l'écran rame */
   if (t - lastTap < 320 && Math.hypot(e.clientX - lx, e.clientY - ly) < 40) { lastTap = 0; toggleCam(); }
   else { lastTap = t; lx = e.clientX; ly = e.clientY; }
 });
 ["gesturestart", "dblclick"].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
 
-/* ---------- Micro (reconnaissance vocale du navigateur) et mains libres ---------- */
+/* ---------- Micro : Whisper de Groq (sans bip) ou reconnaissance du navigateur, et mains libres ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let setHandsFree = on => { if (on) toast("Mains libres : la reconnaissance vocale n'existe pas sur ce navigateur."); };
-if (SR) {
-  const mic = $("mic"); mic.hidden = false;
-  let rec = null, listening = false, hf = false, hfTimer = 0, gotSpeech = false;
-  const sheetOpen = () => !$("sheet").hidden;
-  function start(auto) {
-    if (listening) return;
-    /* En mains libres on n'écrase jamais ce que l'utilisateur est en train de taper */
-    if (auto && (input.value.trim() || document.activeElement === input)) return schedule(1200);
-    input.value = ""; gotSpeech = false;
-    rec = new SR(); rec.lang = "fr-FR"; rec.interimResults = true; rec.continuous = false;
-    rec.onstart = () => { listening = true; mic.setAttribute("aria-pressed", "true"); H.setState("listen"); };
-    rec.onresult = e => { gotSpeech = true; let t = ""; for (const r of e.results) t += r[0].transcript; input.value = t; H.show(t, "you"); };
-    rec.onerror = e => {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") { hf = false; mic.hidden = true; H.show("Micro refusé. Vous pouvez écrire à MNLIA."); }
-    };
-    rec.onend = () => {
-      listening = false; mic.setAttribute("aria-pressed", "false");
-      if (H.state === "listen") H.setState("idle");
-      if (input.value.trim()) form.requestSubmit();
-      schedule(gotSpeech ? 900 : 1500);
-    };
-    try { rec.start(); } catch { schedule(2000); }
+const WAKE_RE = /\b(?:m[eé]?n[eé]l[iy]a|mn[eé]lia|n[eé]l[iy]a|m[eé]l[iy]a|manelia|menelia|mnlia|mnelia)\b[\s,.:;!?-]*/i;
+const sheetOpen = () => !$("sheet").hidden;
+const whisperOn = () => { const s = M.settings.get().stt; return !!E && E.supported() && !whisperBroken && (s === "groq" || (s === "auto")); };
+let whisperBroken = false, hf = false, setHandsFree = on => { if (on) toast("Mains libres : le micro n'est pas disponible sur ce navigateur."); };
+const micBtn = $("mic");
+if (SR || (E && E.supported())) micBtn.hidden = false;
+
+/* Un texte reconnu : filtre du mot d'éveil, puis envoi comme un message écrit */
+function heard(text) {
+  let t = text.trim(); if (!t) return;
+  if (hf && M.settings.get().wake) {
+    const open = Date.now() - lastSpoke < 25000;   /* la conversation reste ouverte quelques secondes après sa réponse */
+    if (!open && !WAKE_RE.test(t)) return;
+    t = t.replace(WAKE_RE, "").trim() || "Je t'écoute";
   }
-  /* En mains libres : on se remet à l'écoute dès que MNLIA a fini de parler et de réfléchir */
-  function schedule(ms) {
-    clearTimeout(hfTimer);
-    if (!hf) return;
-    hfTimer = setTimeout(() => {
-      if (!hf) return;
-      if (listening || thinking || H.speaking || document.hidden || sheetOpen() || H.state !== "idle") return schedule(700);
-      start(true);
-    }, ms);
-  }
-  mic.onclick = () => {
-    unlockVoice(); wake();
-    if (listening) { if (rec) rec.stop(); return; }
-    H.stopSpeech(); start();
-  };
-  setHandsFree = on => {
-    if (on === hf) return;
-    hf = on;
-    if (on) { toast("Mains libres : parle quand le micro est actif."); schedule(600); }
-    else { clearTimeout(hfTimer); if (listening && rec) { try { rec.abort(); } catch {} } }
-  };
+  unlockVoice(); wake(); input.value = ""; H.show(text, "you"); handle(t);
 }
+/* Whisper */
+let whisperOnce = false;
+function whisperStart(once) {
+  whisperOnce = once;
+  E.start({
+    once, lang: "fr",
+    shouldPause: () => H.speaking || thinking || document.hidden || sheetOpen(),
+    onState: s => {
+      micBtn.setAttribute("aria-pressed", String(s !== "off" && (once || s === "hear" || s === "send")));
+      if (s === "hear") H.setState("listen"); else if (s === "send") H.status("Je transcris…"); else if (H.state === "listen") H.setState("idle");
+    },
+    onText: heard,
+    onError: e => {
+      if (e.code === "bad_key") { toast("Clé Groq refusée : le micro Whisper est coupé."); whisperBroken = true; E.stop(); }
+      else if (e.code === "rate") toast("Limite Groq atteinte pour le micro : réessaie dans un instant.");
+      else { toast("Whisper indisponible (" + (e.detail ? String(e.detail).slice(0, 70) : e.code || "réseau") + ") : micro du navigateur."); whisperBroken = true; E.stop(); if (hf && SR) srSchedule(600); }
+    }
+  }).catch(e => { toast(e && e.name === "NotAllowedError" ? "Micro refusé : autorise-le dans les réglages du navigateur." : "Micro indisponible."); E.stop(); hf = false; });
+}
+/* Reconnaissance du navigateur */
+let rec = null, listening = false, hfTimer = 0, gotSpeech = false;
+function srStart(auto) {
+  if (listening || !SR) return;
+  /* En mains libres on n'écrase jamais ce que l'utilisateur est en train de taper */
+  if (auto && (input.value.trim() || document.activeElement === input)) return srSchedule(1200);
+  input.value = ""; gotSpeech = false;
+  rec = new SR(); rec.lang = "fr-FR"; rec.interimResults = true; rec.continuous = false;
+  rec.onstart = () => { listening = true; micBtn.setAttribute("aria-pressed", "true"); H.setState("listen"); };
+  rec.onresult = e => { gotSpeech = true; let t = ""; for (const r of e.results) t += r[0].transcript; input.value = t; H.show(t, "you"); };
+  rec.onerror = e => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") { hf = false; micBtn.hidden = true; H.show("Micro refusé. Tu peux écrire à MNLIA."); }
+  };
+  rec.onend = () => {
+    listening = false; micBtn.setAttribute("aria-pressed", "false");
+    if (H.state === "listen") H.setState("idle");
+    const t = input.value.trim();
+    if (t) { input.value = ""; heard(t); }
+    srSchedule(gotSpeech ? 900 : 1500);
+  };
+  try { rec.start(); } catch { srSchedule(2000); }
+}
+/* En mains libres : on se remet à l'écoute dès que MNLIA a fini de parler et de réfléchir */
+function srSchedule(ms) {
+  clearTimeout(hfTimer);
+  if (!hf || whisperOn()) return;
+  hfTimer = setTimeout(() => {
+    if (!hf) return;
+    if (listening || thinking || H.speaking || document.hidden || sheetOpen() || H.state !== "idle") return srSchedule(700);
+    srStart(true);
+  }, ms);
+}
+micBtn.onclick = () => {
+  unlockVoice(); wake();
+  if (E && E.active) { E.stop(); return; }
+  if (listening) { if (rec) rec.stop(); return; }
+  H.stopSpeech();
+  if (whisperOn()) whisperStart(true); else srStart();
+};
+setHandsFree = on => {
+  if (on === hf) return;
+  hf = on;
+  if (on) {
+    toast("Mains libres : parle quand tu veux" + (M.settings.get().wake ? ", en disant « Mnélia »." : "."));
+    if (whisperOn()) whisperStart(false); else srSchedule(600);
+  } else {
+    clearTimeout(hfTimer);
+    if (E && E.active) E.stop();
+    if (listening && rec) { try { rec.abort(); } catch {} }
+  }
+};
 
 /* ---------- Plein écran, installation, hors ligne ---------- */
 const fs = $("fsBtn");
@@ -334,6 +479,7 @@ function closeSheet() { $("sheet").hidden = true; }
 function selectTab(t) {
   document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
   document.querySelectorAll(".sheetBody>section").forEach(s => { s.hidden = s.id !== "tab-" + t; });
+  if (t === "system") renderReminders();
 }
 $("menuBtn").onclick = () => openSheet("brain");
 $("sheetClose").onclick = closeSheet;
@@ -361,21 +507,63 @@ async function refreshModels(announce) {
   catch (e) { if (announce || e.code === "bad_key") toast(e.code === "bad_key" ? "Clé Groq refusée." : "Impossible de charger la liste des modèles."); }
   btn.disabled = false;
 }
+const bindText = (id, key, after) => { const n = $(id); n.value = M.settings.get()[key] || ""; n.onchange = e => { M.settings.set({ [key]: e.target.value.trim() }); if (after) after(e.target.value.trim()); }; };
+const bindSel = (id, key, after) => { const n = $(id); n.value = M.settings.get()[key]; n.onchange = e => { M.settings.set({ [key]: e.target.value }); if (after) after(e.target.value); }; };
+const bindChk = (id, key, after) => { const n = $(id); n.checked = M.settings.get()[key] !== false; n.onchange = e => { M.settings.set({ [key]: e.target.checked }); if (after) after(e.target.checked); }; };
 {
   const st = M.settings.get();
   $("groqKey").value = st.groqKey || "";
   $("groqKey").onchange = e => {
-    const v = e.target.value.trim(); M.settings.set({ groqKey: v });
+    const v = e.target.value.trim(); M.settings.set({ groqKey: v }); whisperBroken = false; if (V) V.reset();
     if (/^gsk_/.test(v)) { toast("Clé enregistrée sur cet appareil."); refreshModels(true); } else if (v) toast("Une clé Groq commence par gsk_.");
   };
   $("model").onchange = e => M.settings.set({ model: e.target.value });
   $("visionModel").onchange = e => M.settings.set({ visionModel: e.target.value });
   $("modelsRefresh").onclick = () => refreshModels(true);
-  $("voice").onchange = e => H.voice.set(e.target.value);
-  $("rate").onchange = e => H.voice.rate(+e.target.value);
-  $("test").onclick = () => { unlockVoice(); wake(); H.stopSpeech(); say("Voici ma voix. Est-ce qu'elle vous plaît ?"); };
+  bindSel("effort", "effort");
+  bindChk("webSearch", "webSearch");
+  bindChk("emotions", "emotions");
+  bindText("city", "city", () => M.settings.set({ lastPos: null }));
   fillModels();
   if (M.hasKey() && M.models.stale()) refreshModels(false);
+}
+
+/* Voix */
+function fillVoices(list) {
+  const sel = $("elVoice"), cur = M.settings.get().elVoice || V.EL_VOICES[0].id;
+  sel.replaceChildren(...list.map(v => new Option(v.name, v.id)));
+  if (![...sel.options].some(o => o.value === cur)) sel.prepend(new Option((V.EL_VOICES.find(v => v.id === cur) || { name: "Voix choisie" }).name, cur));
+  sel.value = cur;
+}
+function voiceInfo() {
+  const e = V.route("fr"), g = V.route("en");
+  $("voiceInfo").textContent = "Français : " + V.describe("fr") + ". Anglais : " + V.describe("en") + ".";
+}
+{
+  fillVoices(V.EL_VOICES);
+  V.GROQ_VOICES.forEach(v => $("groqVoice").append(new Option(v, v)));
+  $("elKey").value = M.settings.get().elKey || "";
+  $("elKey").onchange = e => { M.settings.set({ elKey: e.target.value.trim() }); V.reset(); voiceInfo(); if (e.target.value.trim()) { toast("Clé ElevenLabs enregistrée sur cet appareil."); loadElVoices(false); } };
+  $("elVoice").onchange = e => M.settings.set({ elVoice: e.target.value });
+  bindSel("elModel", "elModel");
+  bindSel("groqVoice", "groqVoice");
+  $("groqTts").checked = M.settings.get().groqTts !== false; $("groqTts").onchange = e => { M.settings.set({ groqTts: e.target.checked }); V.reset(); voiceInfo(); };
+  $("ttsFx").checked = !!M.settings.get().ttsFx; $("ttsFx").onchange = e => M.settings.set({ ttsFx: e.target.checked });
+  $("ttsBrowser").checked = M.settings.get().ttsEngine === "browser"; $("ttsBrowser").onchange = e => { M.settings.set({ ttsEngine: e.target.checked ? "browser" : "auto" }); voiceInfo(); };
+  $("voice").onchange = e => H.voice.set(e.target.value);
+  $("rate").onchange = e => H.voice.rate(+e.target.value);
+  bindSel("stt", "stt", () => { whisperBroken = false; });
+  $("wake").checked = !!M.settings.get().wake; $("wake").onchange = e => M.settings.set({ wake: e.target.checked });
+  const speakTest = (text, o) => { unlockVoice(); wake(); H.stopSpeech(); H.enqueue(text, o); };
+  $("test").onclick = () => speakTest("Voici ma voix. Est-ce qu'elle te plaît ?", {});
+  $("elTest").onclick = () => { if (!M.settings.get().elKey) return toast("Colle d'abord ta clé ElevenLabs."); V.reset(); speakTest("Bonjour, je suis Mnélia. Voici ma voix en français.", { engine: "eleven", emo: "joie" }); };
+  $("gqTest").onclick = () => { if (!M.hasKey()) return toast("Entre d'abord ta clé Groq."); V.reset(); speakTest("Hello, I am Mnelia. This is my English voice.", { engine: "groq", lang: "en", emo: "joie" }); };
+  async function loadElVoices(announce) {
+    try { const l = await V.listEleven(); if (l.length) { fillVoices(l); if (announce) toast(l.length + " voix trouvées."); } }
+    catch (e) { if (announce) toast(e.code === "el_key" ? "Clé ElevenLabs refusée." : "Impossible de charger les voix."); }
+  }
+  $("elVoices").onclick = () => { if (!M.settings.get().elKey) return toast("Colle d'abord ta clé ElevenLabs."); loadElVoices(true); };
+  M.on(voiceInfo); voiceInfo();
 }
 
 /* Protocoles */
@@ -388,13 +576,13 @@ function renderProtocols() {
     const sw = el("button", { type: "button", className: "switch" });
     sw.setAttribute("role", "switch"); sw.setAttribute("aria-checked", String(on)); sw.setAttribute("aria-label", p.name);
     sw.onclick = () => { unlockVoice(); wake(); if (M.protocols.isActive(p.id)) deactivate(p); else activate(p); };
-    const fx = p.fx || {};
-    const badges = [fx.watch && "caméra", fx.look && "caméra", fx.noRed && "sans rouge", fx.silent && "silencieux", fx.handsfree && "mains libres", fx.dim && "tamisé", fx.tint && "teinte " + fx.tint, fx.lang && "voix " + fx.lang, fx.sos && "position", fx.noMemory && "sans mémoire", p.notify && "alertes"]
+    const fx = p.fx || {}, sc = p.schedule || {};
+    const badges = [fx.watch && "caméra", fx.look && "caméra", fx.noRed && "sans rouge", fx.silent && "silencieux", fx.handsfree && "mains libres", fx.dim && "tamisé", fx.tint && "teinte " + fx.tint, fx.lang && "voix " + fx.lang, fx.sos && "position", fx.noMemory && "sans mémoire", fx.ask && "action", (sc.on || sc.off) && "horaire " + (sc.on || "…") + "–" + (sc.off || "…"), p.notify && "alertes"]
       .filter((x, i, a) => x && a.indexOf(x) === i).map(x => el("span", { className: "badge", textContent: x }));
     const edit = el("button", { type: "button", textContent: "Modifier" });
     edit.onclick = () => {
       $("pId").value = p.id; $("pName").value = p.name; $("pDesc").value = p.desc || ""; $("pPrompt").value = p.prompt || ""; $("pSay").value = p.say || "";
-      $("pAliases").value = (p.aliases || []).join(", "); $("pTint").value = fx.tint || "";
+      $("pAliases").value = (p.aliases || []).join(", "); $("pTint").value = fx.tint || ""; $("pOn").value = sc.on || ""; $("pOff").value = sc.off || "";
       $("pWatch").checked = !!fx.watch; $("pNoRed").checked = !!fx.noRed; $("pSilent").checked = !!fx.silent; $("pDim").checked = !!fx.dim; $("pHands").checked = !!fx.handsfree; $("pNotify").checked = !!p.notify;
       $("protoSummary").textContent = "Modifier « " + p.name + " »"; $("protoNew").open = true; $("pName").focus();
     };
@@ -406,28 +594,31 @@ function renderProtocols() {
 $("protoForm").onsubmit = e => {
   e.preventDefault();
   const id = $("pId").value || undefined, old = id && M.protocols.list().find(p => p.id === id);
-  /* On part des effets existants pour ne pas perdre ceux que le formulaire ne montre pas (langue, lecture caméra, SOS…) */
+  /* On part des effets existants pour ne pas perdre ceux que le formulaire ne montre pas (langue, lecture caméra, SOS, action…) */
   const fx = { ...((old && old.fx) || {}) };
   const flag = (key, on) => { if (on) fx[key] = true; else delete fx[key]; };
   flag("watch", $("pWatch").checked); if (fx.watch) fx.every = fx.every || 15; else { delete fx.every; delete fx.watchPrompt; }
   flag("noRed", $("pNoRed").checked); flag("silent", $("pSilent").checked); flag("dim", $("pDim").checked); flag("handsfree", $("pHands").checked);
   if ($("pTint").value) fx.tint = $("pTint").value; else delete fx.tint;
   const aliases = $("pAliases").value.split(",").map(x => x.trim()).filter(Boolean);
-  M.protocols.save({ id, name: $("pName").value.trim(), desc: $("pDesc").value.trim(), prompt: $("pPrompt").value.trim(), say: $("pSay").value.trim(), fx, notify: $("pNotify").checked, aliases });
+  const schedule = $("pOn").value || $("pOff").value ? { on: $("pOn").value, off: $("pOff").value } : null;
+  delete schedState[id];
+  M.protocols.save({ id, name: $("pName").value.trim(), desc: $("pDesc").value.trim(), prompt: $("pPrompt").value.trim(), say: $("pSay").value.trim(), fx, notify: $("pNotify").checked, aliases, schedule });
   resetProtoForm(); toast("Protocole enregistré.");
 };
 $("pCancel").onclick = resetProtoForm;
 
 /* Mémoire */
+const KIND = { profil: "profil", preference: "goût", personne: "proche", lecon: "leçon" };
 function renderMemory() {
   const items = M.memory.list().slice().reverse();
   $("memList").replaceChildren(...(items.length ? items.map(m => {
     const del = el("button", { type: "button", textContent: "Oublier", className: "danger" });
     del.onclick = () => M.memory.remove(m.id);
-    return el("li", {}, el("div", { className: "desc", textContent: m.text, style: "color:var(--fg);font-size:14px" }), el("div", { className: "acts" }, el("span", { className: "badge", textContent: new Date(m.t).toLocaleDateString("fr-FR") }), del));
-  }) : [el("li", {}, el("div", { className: "desc", textContent: "Rien pour l'instant. Dis « retiens que… » à MNLIA." }))]));
+    return el("li", {}, el("div", { className: "desc", textContent: m.text, style: "color:var(--fg);font-size:14px" }), el("div", { className: "acts" }, el("span", { className: "badge", textContent: new Date(m.t).toLocaleDateString("fr-FR") }), KIND[m.kind] ? el("span", { className: "badge", textContent: KIND[m.kind] }) : null, del));
+  }) : [el("li", {}, el("div", { className: "desc", textContent: "Rien pour l'instant. Dis « retiens que… » à MNLIA, ou parle-lui de toi : elle retient seule ce qui compte." }))]));
 }
-$("memForm").onsubmit = e => { e.preventDefault(); if (M.memory.add($("memIn").value)) toast("C'est noté."); $("memIn").value = ""; };
+$("memForm").onsubmit = e => { e.preventDefault(); if (M.memory.add($("memIn").value, "fait")) toast("C'est noté."); $("memIn").value = ""; };
 $("memClear").onclick = () => { if (M.memory.list().length && confirm("Effacer toute la mémoire de MNLIA ?")) M.memory.clear(); };
 
 /* Connecteurs */
@@ -476,6 +667,79 @@ $("connForm").onsubmit = e => {
   $("connForm").reset(); syncConnForm(); $("connNew").open = false; toast("Connecteur ajouté : " + name + ".");
 };
 
+/* Système : clés facultatives, tests, rappels, sauvegarde */
+function renderReminders() {
+  const list = T.reminders.list();
+  $("remList").replaceChildren(...(list.length ? list.map(r => {
+    const del = el("button", { type: "button", className: "danger", textContent: "Annuler" });
+    del.onclick = () => { T.reminders.remove(r.id); renderReminders(); };
+    return el("li", {}, el("div", { className: "desc", textContent: r.text, style: "color:var(--fg);font-size:14px" }), el("div", { className: "acts" }, el("span", { className: "badge", textContent: new Date(r.at).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" }) }), del));
+  }) : [el("li", {}, el("div", { className: "desc", textContent: "Aucun rappel. Dis par exemple : « rappelle-moi dans dix minutes de sortir le riz »." }))]));
+}
+const diag = t => { $("diag").textContent = t; };
+const ms = t0 => Math.round(performance.now() - t0) + " ms";
+{
+  bindText("tavilyKey", "tavilyKey", () => T.reset());
+  $("eco").checked = !!M.settings.get().eco; H.flags.eco = !!M.settings.get().eco;
+  $("eco").onchange = e => { M.settings.set({ eco: e.target.checked }); H.flags.eco = e.target.checked; };
+  $("dBrain").onclick = async () => {
+    if (!M.hasKey()) return diag("Pas de clé Groq : colle-la dans l'onglet Cerveau.");
+    diag("Test du cerveau…"); const t0 = performance.now(), model = M.settings.get().model;
+    try { const r = await M.complete(model, [{ role: "user", content: "Réponds exactement : OK" }], { maxTokens: 40 }); diag("Cerveau : OK avec " + model + " en " + ms(t0) + ".\nRéponse : " + (r || "(vide)") + (quota.text ? "\n" + quota.text : "")); }
+    catch (e) { diag("Cerveau : échec (" + (e.code || e.message) + ")" + (e.detail ? "\n" + e.detail : "") + "\n" + errorCopy(e)); }
+  };
+  $("dSearch").onclick = async () => {
+    diag("Test de la recherche…\n"); let out = "";
+    for (const eng of ["tavily", "groq"]) {
+      const t0 = performance.now();
+      try { const r = await T.webSearch({ q: "Quelle est la capitale de la République démocratique du Congo ?" }, { only: eng }); out += eng + " : OK en " + ms(t0) + "\n" + r.slice(0, 160).replace(/\n/g, " ") + "…\n\n"; }
+      catch (e) { out += eng + " : indisponible (" + String(e.message).slice(0, 140) + ")\n\n"; }
+      diag(out);
+    }
+    try { await T.wiki({ q: "République démocratique du Congo" }); out += "Wikipédia : OK"; } catch (e) { out += "Wikipédia : indisponible (" + e.message + ")"; }
+    diag(out); T.reset();
+  };
+  $("dVoice").onclick = () => {
+    const f = V.describe("fr"), en = V.describe("en");
+    diag("Voix française : " + f + "\nVoix anglaise : " + en + "\nÉcoute en cours : si tu n'entends rien, vérifie le volume et la clé dans l'onglet Voix.");
+    unlockVoice(); wake(); H.stopSpeech(); V.reset(); H.enqueue("Test de la voix. Un, deux, trois.", {});
+  };
+  $("dMic").onclick = async () => {
+    if (!E || !E.supported()) return diag("Le micro Whisper demande une clé Groq et un navigateur récent.");
+    diag("Parle maintenant : je transcris la première phrase…");
+    let done = false; const t0 = performance.now();
+    setTimeout(() => { if (!done) { done = true; E.stop(); diag("Je n'ai rien entendu en 12 secondes."); } }, 12000);
+    try { await E.start({ once: true, lang: "fr", onText: t => { done = true; diag("J'ai entendu : « " + t + " »\nEn " + ms(t0) + " (parole comprise)."); }, onError: e => { done = true; E.stop(); diag("Whisper : échec (" + (e.code || "?") + ")" + (e.detail ? "\n" + e.detail : "")); } }); }
+    catch (e) { done = true; diag(e && e.name === "NotAllowedError" ? "Micro refusé : autorise-le dans les réglages du navigateur." : "Micro indisponible."); }
+  };
+  const KEYS = ["groqKey", "elKey", "tavilyKey"];
+  $("bkOut").onclick = () => {
+    const o = {};
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^(mnlia\.|nova-)/.test(k) && k !== "mnlia.models") o[k] = localStorage.getItem(k); }
+    if (!$("bkKeys").checked && o["mnlia.settings"]) { try { const s = JSON.parse(o["mnlia.settings"]); KEYS.forEach(k => delete s[k]); o["mnlia.settings"] = JSON.stringify(s); } catch {} }
+    const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify({ mnlia: 3, saved: new Date().toISOString(), data: o }, null, 1)], { type: "application/json" })), download: "mnlia-sauvegarde-" + new Date().toISOString().slice(0, 10) + ".json" });
+    document.body.append(a); a.click(); a.remove(); toast("Sauvegarde exportée.");
+  };
+  $("bkIn").onclick = () => $("bkFile").click();
+  $("bkFile").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const j = JSON.parse(await f.text()), d = j.data || j; let n = 0;
+      const mine = (() => { try { return JSON.parse(localStorage.getItem("mnlia.settings") || "{}"); } catch { return {}; } })();
+      for (const [k, v] of Object.entries(d)) {
+        if (!/^(mnlia\.|nova-)/.test(k) || typeof v !== "string") continue;
+        let val = v;
+        if (k === "mnlia.settings") { try { const s = JSON.parse(v); KEYS.forEach(x => { if (!s[x] && mine[x]) s[x] = mine[x]; }); val = JSON.stringify(s); } catch {} }
+        localStorage.setItem(k, val); n++;
+      }
+      toast(n + " éléments restaurés. Rechargement…"); setTimeout(() => location.reload(), 900);
+    } catch { toast("Ce fichier n'est pas une sauvegarde MNLIA."); }
+    e.target.value = "";
+  };
+  $("convoClear").onclick = () => { if (confirm("Effacer la conversation en cours et son résumé ? (La mémoire reste.)")) { history.length = 0; M.convo.clear(); toast("Conversation effacée."); } };
+}
+
 /* ---------- Démarrage ---------- */
-selectTab("brain"); renderProtocols(); renderMemory(); renderConnectors(); applyEffects();
+selectTab("brain"); renderProtocols(); renderMemory(); renderConnectors(); renderReminders(); applyEffects();
+window.__mnlia = { ask, handle, card, wake, greet, activate, history, quiet() { lastSpoke = 0; } };
 })();
