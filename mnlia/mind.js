@@ -94,7 +94,10 @@ const DEFAULT_PROTOCOLS = [
 ];
 
 const S = {
-  settings: Object.assign({ groqKey: "", model: DEFAULT_MODEL, visionModel: DEFAULT_VISION }, store.get("settings", {})),
+  settings: Object.assign({ groqKey: "", model: DEFAULT_MODEL, visionModel: DEFAULT_VISION, effort: "auto", webSearch: true, tavilyKey: "", city: "",
+    elKey: "", elVoice: "", elModel: "eleven_flash_v2_5", groqVoice: "hannah", groqTts: true, ttsEngine: "auto", ttsFx: false,
+    stt: "auto", wake: false, emotions: true }, store.get("settings", {})),
+  summary: store.get("summary", ""), digest: store.get("digest", ""),
   memory: store.get("memory", []),
   protocols: store.get("protocols", null) || [],
   active: store.get("active", []),
@@ -144,17 +147,60 @@ const models = {
 };
 
 /* ---------- Mémoire : ce qu'on lui apprend avec le temps ---------- */
+const STOP = new Set("le la les un une des de du et ou a au aux en dans sur pour par avec sans que qui quoi est es suis sont ai as ce cet cette ces mon ma mes ton ta tes son sa ses je tu il elle on nous vous ils elles me te se lui y ne pas plus pas mais donc car si comme tout tous".split(" "));
+const words = t => norm(t).split(" ").filter(w => w.length > 2 && !STOP.has(w));
 const memory = {
   list: () => S.memory.slice(),
-  add(text) {
+  add(text, kind) {
     text = String(text).trim().slice(0, 300);
     if (!text || S.memory.some(m => norm(m.text) === norm(text))) return false;
-    S.memory.push({ id: uid(), text, t: Date.now() });
-    if (S.memory.length > 80) S.memory.shift();
+    S.memory.push({ id: uid(), text, t: Date.now(), kind: kind || "fait" });
+    if (S.memory.length > 200) { const i = S.memory.findIndex(m => m.kind !== "profil"); S.memory.splice(i < 0 ? 0 : i, 1); }
     persist("memory"); emit(); return true;
   },
   remove(id) { S.memory = S.memory.filter(m => m.id !== id); persist("memory"); emit(); },
-  clear() { S.memory = []; persist("memory"); emit(); }
+  /* Oublie les souvenirs qui partagent des mots avec le texte */
+  forget(text) {
+    const w = new Set(words(text)); if (!w.size) return 0;
+    const keep = S.memory.filter(m => { const mw = words(m.text), hit = mw.filter(x => w.has(x)).length; return !(hit >= Math.min(2, w.size) || (w.size === 1 && hit === 1)); });
+    const n = S.memory.length - keep.length;
+    if (n) { S.memory = keep; persist("memory"); emit(); }
+    return n;
+  },
+  clear() { S.memory = []; persist("memory"); emit(); },
+  /* Les souvenirs les plus utiles pour la question : profil d'abord, puis ceux qui partagent des mots, puis les plus récents */
+  relevant(query, n = 12) {
+    const q = new Set(words(query || "")), now = Date.now();
+    const score = m => {
+      const mw = words(m.text); let sc = mw.filter(x => q.has(x)).length * 3;
+      if (m.kind === "profil") sc += 5; if (m.kind === "lecon") sc += 2;
+      return sc + Math.max(0, 1 - (now - m.t) / (30 * 864e5));
+    };
+    return S.memory.map(m => [score(m), m]).sort((a, b) => b[0] - a[0]).slice(0, n).map(x => x[1]);
+  }
+};
+
+/* ---------- Conversation : gardée d'une ouverture à l'autre, résumée quand elle s'allonge ---------- */
+const textOf = c => typeof c === "string" ? c : c.filter(b => b.type === "text").map(b => b.text).join(" ");
+const convo = {
+  load() { return store.get("convo", []).filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"); },
+  save(h) { store.set("convo", h.slice(-10).map(m => ({ role: m.role, content: textOf(m.content).slice(0, 700) }))); },
+  clear() { store.set("convo", []); S.summary = ""; S.digest = ""; store.set("summary", ""); store.set("digest", ""); },
+  summary: () => S.summary,
+  /* Les messages écartés de l'historique alimentent un résumé, mis à jour en arrière-plan */
+  drop(m) {
+    S.digest = (S.digest + "\n" + (m.role === "user" ? "Utilisateur : " : "MNLIA : ") + textOf(m.content).slice(0, 300)).slice(-2400);
+    store.set("digest", S.digest);
+    if (S.digest.length > 1500) convo.fold();
+  },
+  async fold() {
+    if (convo.busy || !hasKey()) return; convo.busy = true;
+    try {
+      const prompt = "Résumé précédent : " + (S.summary || "aucun") + "\n\nNouveaux échanges :\n" + S.digest + "\n\nFusionne en un seul résumé de 450 caractères maximum, en français : sujets abordés, décisions, projets en cours, ton de la relation. Réponds uniquement par le résumé.";
+      const r = await complete("openai/gpt-oss-20b", [{ role: "user", content: prompt }], { maxTokens: 300 });
+      if (r) { S.summary = r.slice(0, 600); S.digest = ""; store.set("summary", S.summary); store.set("digest", ""); }
+    } catch {} finally { convo.busy = false; }
+  }
 };
 
 /* ---------- Protocoles ---------- */
@@ -288,26 +334,29 @@ async function alertAll(text, img) {
   return { sent: res.filter(r => r.status === "fulfilled").length, total: targets.length };
 }
 
-/* ---------- Consigne système ---------- */
-function system() {
+/* ---------- Consigne système (courte : le palier gratuit de Groq limite les jetons par minute) ---------- */
+const EMOTIONS = "neutre, joie, surprise, souci, tendresse, reflexion, malice, tristesse, fermete, curiosite";
+function system(query, o = {}) {
   const fx = protocols.effects();
-  const mem = fx.noMemory ? "" : S.memory.slice(-40).map(m => "- " + m.text).join("\n");
+  const mem = fx.noMemory ? "" : memory.relevant(query, 12).map(m => "- " + m.text).join("\n");
   const names = S.connectors.filter(c => c.type !== "mcp").map(c => c.name);
   const mcp = S.connectors.some(c => c.type === "mcp" && c.enabled !== false);
-  const plist = S.protocols.map(p => "- " + p.name + " : " + (p.desc || "") + (S.active.includes(p.id) ? " [ACTIF]" : "")).join("\n");
+  const act = S.protocols.filter(p => S.active.includes(p.id)).map(p => p.name);
+  const tools = !!o.tools;
   return [
-    "Tu es MNLIA (on prononce « Mnélia »), une assistante holographique de science-fiction, élégante, posée, précise et chaleureuse, avec une pointe d'humour. Dans tes réponses, écris toujours ton nom « Mnélia ».",
-    "Tes réponses sont lues à voix haute : réponds en français (sauf consigne contraire), en une à quatre phrases courtes, sans listes, sans markdown, sans émojis. Développe seulement si on te le demande.",
-    "Date et heure sur l'appareil : " + new Date().toLocaleString("fr-FR", { dateStyle: "full", timeStyle: "short" }) + ".",
-    mem && "Ce que ton utilisateur t'a appris (mémoire durable, à respecter) :\n" + mem,
+    "Tu es MNLIA (« Mnélia »), assistante holographique : brillante, vive, chaleureuse, avec une pointe d'humour. Écris ton nom « Mnélia ».",
+    "Ton texte est lu à voix haute : français naturel, sans markdown, sans listes, sans émojis, chiffres et unités dits comme à l'oral. Va à l'essentiel : une à trois phrases pour une question simple, jusqu'à huit si le sujet est riche. Réfléchis bien avant de répondre. Si un fait récent ou précis t'échappe, " + (tools ? "utilise tes outils (recherche, météo, calcul…) au lieu d'inventer" : "dis-le franchement au lieu d'inventer") + ". Si la demande est ambiguë, pose une seule question courte. Adapte ton ton à l'humeur de l'utilisateur.",
+    S.settings.emotions !== false && "Commence chaque réponse par une balise d'émotion pour ton visage, jamais lue : [[e: joie]]. Choix : " + EMOTIONS + ".",
+    "Date et heure : " + new Date().toLocaleString("fr-FR", { dateStyle: "full", timeStyle: "short" }) + ".",
+    S.summary && !fx.noMemory && "Résumé de vos échanges passés : " + S.summary,
+    mem && "Ce que tu sais de l'utilisateur :\n" + mem,
     fx.prompts.length && "Protocoles actifs, à appliquer :\n" + fx.prompts.map(p => "- " + p).join("\n"),
-    "Protocoles que tu peux activer ou désactiver. L'utilisateur peut le demander avec ses propres mots (par exemple « protège la maison », « mets-toi en mode nuit », « sois plus brève ») :\n" + plist +
-      "\nPour changer l'état d'un protocole, termine ta réponse par [[protocole: NomExact | on]] ou [[protocole: NomExact | off]] (une balise par protocole) et annonce-le en quelques mots. N'en change jamais sans demande claire.",
-    fx.noMemory ? "Ne retiens rien : n'ajoute aucune balise [[retenir: …]]." : "Quand l'utilisateur t'apprend un fait durable (préférence, personne, règle, habitude), termine ta réponse par une ligne [[retenir: le fait en une phrase]]. N'en ajoute jamais pour une simple question.",
-    names.length ? "Connecteurs d'envoi disponibles : " + names.join(", ") + ". Quand l'utilisateur te demande d'envoyer un message ou de déclencher une action, termine ta réponse par [[envoyer: NomExact | texte à envoyer]] et annonce-le dans ta phrase." : "Aucun connecteur d'envoi n'est configuré.",
-    mcp ? "Tu disposes d'outils via des serveurs MCP connectés : utilise-les quand c'est utile." : "Tu ne peux pas consulter internet ni agir sur le téléphone.",
-    "Si une image est jointe, c'est ce que voit ta caméra en ce moment : décris-le précisément puis analyse (personnes, objets, actions, texte lisible, ambiance, éléments inhabituels) sans rien inventer."
-  ].filter(Boolean).join("\n\n");
+    "Protocoles (actifs : " + (act.join(", ") || "aucun") + ") : " + S.protocols.map(p => p.name).join(", ") + "." + (tools ? " Active-les avec l'outil protocol quand l'utilisateur le demande, même avec ses propres mots." : ""),
+    tools ? (fx.noMemory ? "Ne retiens rien (mode confidentiel)." : "Quand l'utilisateur t'apprend un fait durable (son nom, un proche, une préférence, une règle) ou te corrige, appelle remember.") : (fx.noMemory ? "" : "Pour retenir un fait durable, termine par [[retenir: le fait]]."),
+    !tools && names.length && "Connecteurs d'envoi : " + names.join(", ") + ". Pour envoyer : [[envoyer: NomExact | texte]].",
+    mcp ? "Tu disposes d'outils via des serveurs MCP connectés : utilise-les quand c'est utile." : (tools ? "" : "Tu n'as pas accès à internet."),
+    "Une image jointe est ce que voit ta caméra : décris-la précisément puis analyse-la, sans rien inventer."
+  ].filter(Boolean).join("\n");
 }
 
 /* ---------- Appel à Groq (streaming, compatible OpenAI) ---------- */
@@ -323,20 +372,32 @@ function chain(vision) {
   const pool = models.chat().filter(id => !vision || VISION_RE.test(id));
   return [...new Set([sel, ...pref.filter(id => all.includes(id)), ...pool])].slice(0, 3);
 }
+/* Niveau de réflexion : automatique (bas pour bavarder, moyen pour les questions difficiles) ou imposé */
+function effortFor(text) {
+  const pref = S.settings.effort;
+  if (pref && pref !== "auto") return pref;
+  const t = norm(text || "");
+  return /calcul|combien|equation|prouve|demontre|explique|pourquoi|comment (ca )?fonctionne|compare|analyse|strategie|algorithme|code|programme|traduis|resume|difference|avantage|conseil|decide|choisir|probleme|raconte/.test(t) || (text || "").length > 160 ? "medium" : "low";
+}
 
+function headers() { return { "content-type": "application/json", authorization: "Bearer " + S.settings.groqKey.trim() }; }
+async function httpError(res) {
+  let msg = ""; try { msg = (await res.json()).error.message; } catch {}
+  const s = res.status;
+  return fail(s === 401 ? "bad_key" : s === 429 ? "rate" : s === 413 ? "too_large" : s === 403 || s === 404 ? "model" : s === 400 ? (/tool_use_failed|failed to call a function|function/i.test(msg) ? "tool_failed" : "bad_request") : s >= 500 ? "busy" : "http", msg);
+}
+
+/* Un tour de parole : renvoie le texte et les appels d'outils demandés par le modèle */
 async function stream(model, msgs, o) {
-  const body = { model, messages: msgs, stream: true, temperature: .7, max_completion_tokens: o.maxTokens || 1400 };
-  if (/gpt-oss/.test(model)) body.reasoning_effort = "low";
+  const body = { model, messages: msgs, stream: true, temperature: .7, max_completion_tokens: o.maxTokens || 800 };
+  if (/gpt-oss/.test(model)) { body.reasoning_effort = o.effort || "low"; body.include_reasoning = false; }
+  if (o.tools && o.tools.length) { body.tools = o.tools; body.tool_choice = "auto"; }
   let res;
-  try {
-    res = await fetch(API + "/chat/completions", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + S.settings.groqKey.trim() }, body: JSON.stringify(body), signal: o.signal });
-  } catch (e) { if (e.name === "AbortError") throw e; throw fail("network"); }
-  if (!res.ok) {
-    let msg = ""; try { msg = (await res.json()).error.message; } catch {}
-    const s = res.status;
-    throw fail(s === 401 ? "bad_key" : s === 429 ? "rate" : s === 413 ? "too_large" : s === 403 || s === 404 ? "model" : s === 400 ? "bad_request" : s >= 500 ? "busy" : "http", msg);
-  }
-  const reader = res.body.getReader(), dec = new TextDecoder();
+  try { res = await fetch(API + "/chat/completions", { method: "POST", headers: headers(), body: JSON.stringify(body), signal: o.signal }); }
+  catch (e) { if (e.name === "AbortError") throw e; throw fail("network"); }
+  if (o.onHeaders) o.onHeaders(res.headers);
+  if (!res.ok) throw await httpError(res);
+  const reader = res.body.getReader(), dec = new TextDecoder(), calls = [];
   let buf = "", raw = "";
   for (;;) {
     const { done, value } = await reader.read();
@@ -349,12 +410,29 @@ async function stream(model, msgs, o) {
       const payload = line.slice(5).trim();
       if (payload === "[DONE]") continue;
       let ev; try { ev = JSON.parse(payload); } catch { continue; }
-      if (ev.error) throw fail("http", ev.error.message);
+      if (ev.error) throw fail(/tool|function/i.test(ev.error.message || "") ? "tool_failed" : "http", ev.error.message);
       const d = ev.choices && ev.choices[0] && ev.choices[0].delta;
-      if (d && d.content) { raw += d.content; if (o.onText) o.onText(strip(raw)); }
+      if (!d) continue;
+      if (d.content) { raw += d.content; if (o.onText) o.onText(strip(raw)); }
+      if (d.tool_calls) for (const tc of d.tool_calls) {
+        const c = calls[tc.index == null ? 0 : tc.index] || (calls[tc.index == null ? 0 : tc.index] = { id: "", name: "", args: "" });
+        if (tc.id) c.id = tc.id;
+        if (tc.function) { if (tc.function.name) c.name = c.name ? c.name + tc.function.name : tc.function.name; if (tc.function.arguments) c.args += tc.function.arguments; }
+      }
     }
   }
-  return strip(raw);
+  return { text: strip(raw), calls: calls.filter(c => c && c.name) };
+}
+
+/* Appel simple, sans streaming ni outils (résumés, tests) */
+async function complete(model, messages, o = {}) {
+  const body = { model, messages, temperature: .3, max_completion_tokens: o.maxTokens || 300 };
+  if (/gpt-oss/.test(model)) { body.reasoning_effort = "low"; body.include_reasoning = false; }
+  let res;
+  try { res = await fetch(API + "/chat/completions", { method: "POST", headers: headers(), body: JSON.stringify(body), signal: o.signal }); } catch { throw fail("network"); }
+  if (!res.ok) throw await httpError(res);
+  const j = await res.json();
+  return strip((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "").trim();
 }
 
 /* Serveurs MCP : l'API « Responses » de Groq appelle elle-même les outils du serveur (pas de streaming) */
@@ -364,7 +442,7 @@ async function respond(model, messages, sys, servers, o) {
   const body = { model, instructions: sys, input, max_output_tokens: o.maxTokens || 1200, stream: false,
     tools: servers.map(c => ({ type: "mcp", server_label: c.key || slug(c.name), server_url: c.url, ...(c.token ? { headers: { Authorization: "Bearer " + c.token } } : {}), require_approval: "never" })) };
   let res;
-  try { res = await fetch(API + "/responses", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + S.settings.groqKey.trim() }, body: JSON.stringify(body), signal: o.signal }); }
+  try { res = await fetch(API + "/responses", { method: "POST", headers: headers(), body: JSON.stringify(body), signal: o.signal }); }
   catch (e) { if (e.name === "AbortError") throw e; throw fail("network"); }
   if (!res.ok) { let msg = ""; try { const j = await res.json(); msg = (j.error && (j.error.message || j.error.code)) || ""; } catch {} throw fail(res.status === 401 ? "bad_key" : "http", msg); }
   let data = {}; try { data = await res.json(); } catch {}
@@ -375,10 +453,35 @@ async function respond(model, messages, sys, servers, o) {
   return text;
 }
 
+/* Boucle d'agent : le modèle peut appeler plusieurs outils à la suite avant de répondre */
+async function loop(model, msgs, o) {
+  const work = msgs.slice(), tools = o.tools && o.tools.defs.length ? o.tools.defs : null;
+  for (let round = 0; round < 5; round++) {
+    if (round && o.onRound) o.onRound(round);
+    const r = await stream(model, work, { ...o, tools: round < 4 ? tools : null });
+    if (!r.calls.length) {
+      if (r.text || !round) return r.text;
+      throw fail("http", "Réponse vide après les outils.");
+    }
+    work.push({ role: "assistant", content: r.text || null, tool_calls: r.calls.map((c, i) => ({ id: c.id || "call_" + round + "_" + i, type: "function", function: { name: c.name, arguments: c.args || "{}" } })) });
+    for (let i = 0; i < r.calls.length; i++) {
+      const c = r.calls[i]; let args = {};
+      try { args = JSON.parse(c.args || "{}"); } catch {}
+      if (o.onTool) o.onTool(c.name, args);
+      let out;
+      try { out = await o.tools.run(c.name, args); } catch (e) { out = "Erreur de l'outil " + c.name + " : " + (e.message || e); }
+      work.push({ role: "tool", tool_call_id: c.id || "call_" + round + "_" + i, content: String(out).slice(0, 2600) });
+    }
+  }
+  throw fail("http", "Trop d'appels d'outils.");
+}
+
+const lastUser = msgs => { for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "user") return textOf(msgs[i].content); return ""; };
 async function chat(messages, o = {}) {
   if (!hasKey()) throw fail("no_key");
   const hasImg = messages.some(m => Array.isArray(m.content) && m.content.some(b => b.type === "image"));
-  const sys = o.system || system();
+  const query = lastUser(messages), tl = !hasImg && o.tools && o.tools.defs().length ? { defs: o.tools.defs(), run: o.tools.run } : null;
+  const sys = o.system || system(query, { tools: !!tl });
   let msgs = messages.map(toOpenAI);
   if (hasImg) {
     /* Avec une image, la consigne est glissée dans le dernier message : accepté par tous les modèles de vision */
@@ -392,27 +495,30 @@ async function chat(messages, o = {}) {
     try { return await respond(tries[0], messages, sys, servers, o); }
     catch (e) { if (e.name === "AbortError" || e.code === "bad_key") throw e; if (o.onMcpFail) o.onMcpFail(e); }
   }
+  const lo = { ...o, tools: tl, effort: effortFor(query), maxTokens: o.maxTokens || (effortFor(query) === "low" ? 700 : 1400) };
   let last;
   for (const model of tries) {
     try {
-      const text = await stream(model, msgs, o);
+      const text = await loop(model, msgs, lo);
       if (model !== tries[0] && o.onFallback) o.onFallback(model);
       return text;
     } catch (e) {
       if (e.name === "AbortError") throw e;
       last = e;
-      if (!["model", "bad_request", "rate"].includes(e.code)) throw e;
+      if (e.code === "tool_failed" && tl) { lo.tools = null; if (o.onNoTools) o.onNoTools(); try { return await loop(model, msgs, lo); } catch (e2) { last = e2; } }
+      if (!["model", "bad_request", "rate", "tool_failed", "too_large"].includes(last.code)) throw last;
     }
   }
   throw last;
 }
 
-/* Extrait les balises [[retenir: …]], [[envoyer: Nom | texte]] et [[protocole: Nom | on/off]] */
+/* Extrait les balises d'émotion [[e: joie]] et, pour les anciens modèles sans outils, [[retenir: …]] et [[envoyer: Nom | texte]] */
 function parse(text) {
-  const remember = [], sends = [], protos = [];
-  const clean = text.replace(/\[\[\s*(retenir|envoyer|protocole)\s*:\s*([\s\S]*?)\]\]/gi, (m, k, v) => {
+  const remember = [], sends = [], protos = []; let emotion = "";
+  const clean = text.replace(/\[\[\s*(retenir|envoyer|protocole|e|emotion|émotion)\s*:\s*([\s\S]*?)\]\]/gi, (m, k, v) => {
     k = k.toLowerCase();
     if (k === "retenir") remember.push(v.trim());
+    else if (k === "e" || k === "emotion" || k === "émotion") { if (!emotion) emotion = v.trim(); }
     else {
       const i = v.lastIndexOf("|");
       if (i > 0) {
@@ -422,8 +528,8 @@ function parse(text) {
       }
     }
     return "";
-  }).replace(/\[\[[\s\S]*$/, "").trim();
-  return { clean, remember, sends, protos };
+  }).replace(/\[\[[^\]]*$/, "").replace(/^\s+/, "");
+  return { clean, remember, sends, protos, emotion };
 }
 
 /* Consigne de la surveillance : une phrase d'alerte, ou RAS */
@@ -432,7 +538,8 @@ const sentinelSystem = extra => "Tu es MNLIA en mode sentinelle. Tu reçois une 
   "Si rien de notable : réponds exactement RAS. Sinon : une seule phrase d'alerte en français, concrète, sans markdown.";
 
 window.Mind = {
-  settings, hasKey, models, memory, protocols, connectors, TYPES, on, command, chat, parse, send, sendByName, alert: alertAll,
-  effects: protocols.effects, sentinelSystem, norm
+  settings, hasKey, models, memory, convo, protocols, connectors, TYPES, on, command, chat, complete, parse, send, sendByName, alert: alertAll,
+  effects: protocols.effects, sentinelSystem, norm, API,
+  reset() { for (const k of ["settings", "memory", "protocols", "active", "connectors", "models", "convo", "summary", "digest"]) { try { localStorage.removeItem("mnlia." + k); } catch {} } }
 };
 })();
