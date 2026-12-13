@@ -553,6 +553,7 @@ loadVoices(); if (synth) synth.onvoiceschanged = loadVoices;
 let uiState = "idle";
 const LABEL = { idle: "En veille", listen: "Je vous écoute", think: "Je réfléchis…", speak: "Je parle", see: "J'observe…" };
 function setState(s) { uiState = s; stateEl.textContent = LABEL[s]; }
+function status(t) { stateEl.textContent = t; }
 function show(text, cls) { caption.className = cls || ""; caption.textContent = text; caption.scrollTop = 0; }
 const audioLevel = () => (Voice && Voice.playing ? Voice.level() : -1);
 let onVoiceNotice = null;
@@ -678,7 +679,7 @@ function lipTarget(now) {
 }
 
 /* ---------- Passerelle avec l'application ---------- */
-const flags = { noRed: false };
+const flags = { noRed: false, eco: false };
 let glitchUntil = 0;
 /* ---------- Animation ---------- */
 const dbg = {};
@@ -695,7 +696,7 @@ const pose = { yaw: 0, pitch: 0, roll: 0 };
 let swing = 0, swingV = 0, lastYaw = 0, browTarget = 0, brow = 0, nod = 0, nodVel = 0, blinkAt = 2200, last = performance.now(), gx = 0, gy = 0, gtx = 0, gty = 0, saccadeAt = 0;
 let W = 0, H = 0, dpr = 1;
 function resize() {
-  const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(devicePixelRatio || 1, 2);
+  const w = canvas.clientWidth, h = canvas.clientHeight, d = flags.eco ? 1 : Math.min(devicePixelRatio || 1, 2);
   if (w === W && h === H && d === dpr) return;
   W = w; H = h; dpr = d; canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
 }
@@ -704,8 +705,10 @@ function rotation(yaw, pitch, roll) {
   return new Float32Array([ cz*cy, sz*cy, -sy,  cz*sy*sx - sz*cx, sz*sy*sx + cz*cx, cy*sx,  cz*sy*cx + sz*sx, sz*sy*cx - cz*sx, cy*cx ]);
 }
 const IDENT = new Float32Array([1,0,0, 0,1,0, 0,0,1]);
+let ecoLast = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (flags.eco && now - ecoLast < 38) return; ecoLast = now;
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   const t = now / 1000, ease = tau => 1 - Math.exp(-dt / tau);
   resize();
@@ -787,7 +790,7 @@ canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); headProg 
 canvas.addEventListener("webglcontextrestored", () => initGL());
 requestAnimationFrame(frame);
 window.MNL = {
-  enqueue, stopSpeech, setState, show, flags,
+  enqueue, stopSpeech, setState, show, status, flags,
   dbg, emotion: setEmotion, inferEmotion, get emotionName() { return emoName; },
   onVoiceNotice(fn) { onVoiceNotice = fn; },
   glitch() { glitchUntil = performance.now() + 450; },

@@ -33,6 +33,8 @@
     </div>
   </div>
 
+  <div id="cards" aria-live="polite"></div>
+
   <header>
     <div>
       <h1>MNLIA</h1>
@@ -60,9 +62,11 @@
     <div class="sheetHead">
       <div class="tabs" role="tablist">
         <button role="tab" data-tab="brain" aria-selected="true">Cerveau</button>
+        <button role="tab" data-tab="voice" aria-selected="false">Voix</button>
         <button role="tab" data-tab="protocols" aria-selected="false">Protocoles</button>
         <button role="tab" data-tab="memory" aria-selected="false">Mémoire</button>
         <button role="tab" data-tab="connectors" aria-selected="false">Connecteurs</button>
+        <button role="tab" data-tab="system" aria-selected="false">Système</button>
       </div>
       <button id="sheetClose" type="button" aria-label="Fermer les réglages">Fermer</button>
     </div>
@@ -83,13 +87,72 @@
         <label for="visionModel">Modèle de vision (caméra)
           <select id="visionModel"></select>
         </label>
-        <label for="voice">Voix de MNLIA <select id="voice"></select></label>
-        <label for="rate">Vitesse de parole <input id="rate" type="range" min="0.75" max="1.35" step="0.05" value="1"></label>
+        <label for="effort">Réflexion
+          <select id="effort">
+            <option value="auto">Automatique (rapide, plus profonde si la question est difficile)</option>
+            <option value="low">Toujours rapide</option>
+            <option value="medium">Toujours approfondie</option>
+            <option value="high">Très approfondie (plus lente)</option>
+          </select>
+        </label>
+        <div class="checks">
+          <label><input type="checkbox" id="webSearch"> Chercher sur internet quand c'est utile</label>
+          <label><input type="checkbox" id="emotions"> Visage expressif (émotions)</label>
+        </div>
+        <label for="city">Ma ville (météo, heure locale)
+          <input id="city" autocomplete="off" placeholder="Ex. : Kinshasa">
+        </label>
         <div class="row">
-          <button id="test" type="button">Écouter un essai</button>
           <button id="install" type="button" hidden>Installer l'appli</button>
         </div>
         <p class="hint">Sur iPhone : bouton Partager, puis « Sur l'écran d'accueil », pour l'ouvrir en plein écran.</p>
+      </section>
+
+      <section id="tab-voice" role="tabpanel" hidden>
+        <p class="hint">Mnélia parle français avec ElevenLabs (voix naturelle, compte gratuit). L'anglais, par exemple en mode Interprète, passe par la voix gratuite de Groq. La voix du navigateur ne sert plus que de secours.</p>
+        <label for="elKey">Clé ElevenLabs
+          <input id="elKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk_…">
+        </label>
+        <p class="hint">Crée un compte gratuit sur <a href="https://elevenlabs.io" target="_blank" rel="noopener">elevenlabs.io</a>, puis ouvre ton profil, « API Keys », et colle la clé ici. Le palier gratuit couvre environ vingt minutes de voix par mois. Elle reste dans ce téléphone.</p>
+        <label for="elVoice">Voix française
+          <select id="elVoice"></select>
+        </label>
+        <div class="row">
+          <button id="elVoices" type="button">Charger mes voix</button>
+          <button id="elTest" type="button">Écouter</button>
+        </div>
+        <label for="elModel">Qualité
+          <select id="elModel">
+            <option value="eleven_flash_v2_5">Rapide et économe (Flash)</option>
+            <option value="eleven_multilingual_v2">Plus expressive (consomme deux fois plus)</option>
+          </select>
+        </label>
+        <label for="groqVoice">Voix anglaise (Groq)
+          <select id="groqVoice"></select>
+        </label>
+        <div class="row"><button id="gqTest" type="button">Écouter en anglais</button></div>
+        <label for="rate">Vitesse de parole <input id="rate" type="range" min="0.75" max="1.35" step="0.05" value="1"></label>
+        <div class="checks">
+          <label><input type="checkbox" id="groqTts"> Voix Groq pour l'anglais</label>
+          <label><input type="checkbox" id="ttsFx"> Effet holographique sur la voix</label>
+          <label><input type="checkbox" id="ttsBrowser"> Forcer la voix du navigateur</label>
+        </div>
+        <details>
+          <summary>Voix du navigateur (secours)</summary>
+          <label for="voice">Voix <select id="voice"></select></label>
+        </details>
+        <div class="row">
+          <button id="test" type="button">Écouter un essai</button>
+          <span id="voiceInfo" class="hint" role="status"></span>
+        </div>
+        <label for="stt">Micro
+          <select id="stt">
+            <option value="auto">Automatique (Whisper de Groq si possible)</option>
+            <option value="groq">Whisper de Groq : précis, sans bip</option>
+            <option value="browser">Reconnaissance du navigateur</option>
+          </select>
+        </label>
+        <div class="checks"><label><input type="checkbox" id="wake"> En mains libres, ne réagir que si on dit « Mnélia »</label></div>
       </section>
 
       <section id="tab-protocols" role="tabpanel" hidden>
@@ -109,6 +172,10 @@
                 <option value="">Normale</option><option value="rouge">Rouge</option><option value="ambre">Ambre</option><option value="vert">Vert</option><option value="bleu">Bleu</option><option value="violet">Violet</option><option value="rose">Rose</option>
               </select>
             </label>
+            <div class="row sched">
+              <label for="pOn">Activer à <input id="pOn" type="time"></label>
+              <label for="pOff">Désactiver à <input id="pOff" type="time"></label>
+            </div>
             <div class="checks">
               <label><input type="checkbox" id="pWatch"> Surveillance par la caméra</label>
               <label><input type="checkbox" id="pNoRed"> Écran sans rouge</label>
@@ -159,12 +226,41 @@
           </form>
         </details>
       </section>
+      <section id="tab-system" role="tabpanel" hidden>
+        <p class="hint" id="quota" role="status">Quota Groq : visible après la première réponse.</p>
+        <label for="tavilyKey">Clé Tavily (facultatif, recherche internet plus généreuse)
+          <input id="tavilyKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="tvly-…">
+        </label>
+        <p class="hint">Sans clé, la recherche gratuite sans compte de Tavily est essayée, puis celle de Groq, puis Wikipédia. Une clé gratuite (1000 recherches par mois) sur <a href="https://app.tavily.com" target="_blank" rel="noopener">app.tavily.com</a> la rend plus fiable.</p>
+        <div class="checks"><label><input type="checkbox" id="eco"> Économie de batterie (animation plus sobre)</label></div>
+        <h3>Vérifier que tout marche</h3>
+        <div class="row">
+          <button id="dBrain" type="button">Cerveau</button>
+          <button id="dSearch" type="button">Recherche</button>
+          <button id="dVoice" type="button">Voix</button>
+          <button id="dMic" type="button">Micro</button>
+        </div>
+        <pre id="diag" class="diag" role="log">Appuie sur un bouton pour tester.</pre>
+        <h3>Rappels en attente</h3>
+        <ul id="remList" class="list"></ul>
+        <h3>Sauvegarde</h3>
+        <div class="checks"><label><input type="checkbox" id="bkKeys"> Inclure mes clés dans le fichier</label></div>
+        <div class="row">
+          <button id="bkOut" type="button">Exporter</button>
+          <button id="bkIn" type="button">Importer</button>
+          <input id="bkFile" type="file" accept="application/json,.json" hidden>
+        </div>
+        <p class="hint">Le fichier contient tes réglages, ta mémoire, tes protocoles et tes connecteurs. Garde-le en lieu sûr s'il contient tes clés.</p>
+        <button id="convoClear" type="button" class="danger">Effacer la conversation et son résumé</button>
+      </section>
     </div>
   </div>
 </div>
 <canvas id="snap" hidden></canvas>
 <script src="mind.js"></script>
+<script src="tools.js"></script>
 <script src="voice.js"></script>
+<script src="ear.js"></script>
 <script src="holo.js"></script>
 <script src="app.js"></script>
 </body>

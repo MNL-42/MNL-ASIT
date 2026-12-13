@@ -88,6 +88,10 @@ const DEFAULT_PROTOCOLS = [
     desc: "MNLIA ne retient rien et ne relit pas sa mémoire tant que ce mode est actif.",
     prompt: "Mode confidentiel : ne retiens rien et ne mentionne rien de ce que tu sais sur l'utilisateur.",
     fx: { noMemory: true }, say: "Mode confidentiel. Je ne retiens rien.", notify: false },
+  { id: "briefing", builtin: true, name: "Briefing", aliases: ["briefing", "bulletin du matin", "routine du matin", "resume de la journee", "point du jour", "ma journee"],
+    desc: "Un point sur ta journée : date, météo, actualité et un conseil pour bien démarrer. Dans Modifier, règle une heure de début pour qu'il se lance tout seul chaque jour (appli ouverte).",
+    prompt: "", fx: { once: true, ask: "Fais mon briefing du jour : salue-moi (par mon prénom si tu le connais), donne la date, la météo du jour avec l'outil weather, un fait marquant de l'actualité avec web_search, puis un conseil bref pour bien commencer la journée. Huit phrases au maximum, ton chaleureux." },
+    say: "", notify: false },
   { id: "alerterouge", builtin: true, name: "Alerte rouge", aliases: ["alerte rouge", "mode combat", "mode tactique"],
     desc: "Écran rouge et ton tactique : phrases ultra courtes et factuelles.",
     prompt: "Ton tactique : phrases ultra courtes, factuelles, sans fioritures.", fx: { tint: "rouge" }, say: "Alerte rouge. Je vous écoute.", notify: false }
@@ -347,6 +351,7 @@ function system(query, o = {}) {
     "Tu es MNLIA (« Mnélia »), assistante holographique : brillante, vive, chaleureuse, avec une pointe d'humour. Écris ton nom « Mnélia ».",
     "Ton texte est lu à voix haute : français naturel, sans markdown, sans listes, sans émojis, chiffres et unités dits comme à l'oral. Va à l'essentiel : une à trois phrases pour une question simple, jusqu'à huit si le sujet est riche. Réfléchis bien avant de répondre. Si un fait récent ou précis t'échappe, " + (tools ? "utilise tes outils (recherche, météo, calcul…) au lieu d'inventer" : "dis-le franchement au lieu d'inventer") + ". Si la demande est ambiguë, pose une seule question courte. Adapte ton ton à l'humeur de l'utilisateur.",
     S.settings.emotions !== false && "Commence chaque réponse par une balise d'émotion pour ton visage, jamais lue : [[e: joie]]. Choix : " + EMOTIONS + ".",
+    "Tutoie l'utilisateur et appelle-le par son prénom quand tu le connais.",
     "Date et heure : " + new Date().toLocaleString("fr-FR", { dateStyle: "full", timeStyle: "short" }) + ".",
     S.summary && !fx.noMemory && "Résumé de vos échanges passés : " + S.summary,
     mem && "Ce que tu sais de l'utilisateur :\n" + mem,
