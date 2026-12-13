@@ -785,7 +785,7 @@ function frame(now) {
   gl.bindVertexArray(null);
 }
 try { if (!gl) throw new Error("WebGL2 indisponible"); initGL(); }
-catch (e) { console.error(e); show("Ce navigateur ne peut pas afficher l'hologramme. Ouvrez la page dans Chrome ou Safari à jour."); }
+catch (e) { console.error(e); show("Ce navigateur ne peut pas afficher l'hologramme. Ouvrez la page dans Chrome ou Safari à jour. (Détail : " + String(e && e.message || e).split("\n")[0].slice(0, 140) + ")"); }
 canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); headProg = null; });
 canvas.addEventListener("webglcontextrestored", () => initGL());
 requestAnimationFrame(frame);

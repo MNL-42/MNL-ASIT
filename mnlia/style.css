@@ -121,3 +121,5 @@ body.nored .danger{border-color:var(--edge)}
 .sched{align-items:flex-end}
 .sched>label{flex:1;min-width:8rem}
 details>label{padding-top:2px}
+#ver{margin-top:8px;font:500 11px/1 var(--hud);letter-spacing:.14em;color:var(--mute);text-align:center;opacity:.75}
+#wake[hidden]+#ver{display:none}

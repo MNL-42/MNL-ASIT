@@ -263,6 +263,8 @@ function command(raw) {
   const t = norm(text).replace(/^(mnelia|mnlia|nelia|hey|ok|dis|dites)\s+/, "").replace(/\s+(s il te plait|stp|svp|merci)$/, "");
   const words = t.split(" ").length;
   let m;
+  /* « active-toi », « active Mnélia », « réveille-toi », « Mnélia », « tu es là » : elle répond tout de suite */
+  if (words <= 5 && (/^(active|activer|reactive|reactiver|reveille|reveiller|allume|allumer|demarre|demarrer|lance|lancer)(\s+toi)?(\s+(mnelia|mnlia|nelia|melia|manelia|menelia|mnelya|nelya))?$/.test(t) && /toi|nelia|nlia|nelya|melia/.test(t) || /^(mnelia|mnlia|nelia|melia|manelia|menelia|tu es la|es tu la|tu m entends|tu m entends bien|tu es reveillee)$/.test(t))) return { type: "hello" };
   if (/^(quels|quelle|quelles|liste|affiche|montre|donne)\b.*\b(protocoles?|modes?)\b/.test(t) || /^protocoles?$/.test(t)) return { type: "list" };
   if (/^(reviens a la normale|retour a la normale|mode normal|reinitialise|reinitialiser)/.test(t)) return { type: "offAll" };
   if (words <= 8 && (m = t.match(/^(desactive|desactiver|desactivez|arrete|arreter|arretez|coupe|couper|stoppe|stopper|termine|annule|eteins|sors du|sors de)\s+(.*)$/))) {

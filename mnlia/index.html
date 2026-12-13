@@ -17,6 +17,21 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Inter:wght@400;500&display=swap">
 <link rel="stylesheet" href="style.css">
+<style>#fatal{position:fixed;left:0;right:0;top:0;z-index:99;margin:0;padding:max(10px,env(safe-area-inset-top,0px)) 14px 10px;background:#3a0a10;color:#ffd9dd;font:12px/1.4 system-ui,sans-serif;border-bottom:1px solid #ff5a6a;word-break:break-word}#fatal b{display:block;margin-bottom:2px}#fatal button{margin-top:6px;font:inherit;color:inherit;background:none;border:1px solid currentColor;padding:4px 10px}</style>
+<script>
+/* Filet de sécurité : si une erreur casse l'appli, elle s'affiche en rouge en haut de l'écran (à photographier pour la réparer). */
+(function () {
+  var seen = {};
+  function show(msg) {
+    if (seen[msg]) return; seen[msg] = 1;
+    var d = document.getElementById("fatal");
+    if (!d) { d = document.createElement("div"); d.id = "fatal"; d.setAttribute("role", "alert"); d.innerHTML = "<b>MNLIA : une erreur est survenue</b><span></span><br><button type=\"button\">Fermer</button>"; d.querySelector("button").onclick = function () { d.remove(); }; (document.body || document.documentElement).appendChild(d); }
+    d.querySelector("span").textContent += (d.querySelector("span").textContent ? " | " : "") + msg;
+  }
+  window.addEventListener("error", function (e) { if (e && e.message && !/ResizeObserver|Script error\.?$/.test(e.message)) show(e.message + (e.filename ? " (" + String(e.filename).split("/").pop() + ":" + e.lineno + ")" : "")); });
+  window.addEventListener("unhandledrejection", function (e) { var r = e && e.reason; if (r && r.name === "AbortError") return; show("Promesse : " + (r && (r.message || r.code || r) || "?")); });
+})();
+</script>
 </head>
 <body>
 <div id="app">
@@ -51,6 +66,7 @@
     <div id="toast" role="status" hidden></div>
     <p id="caption" aria-live="polite">Montez le volume, puis réveillez MNLIA. Touchez deux fois l'écran pour qu'elle regarde.</p>
     <button id="wake" type="button">Activer MNLIA</button>
+    <div id="ver" aria-hidden="true"></div>
     <form id="form" hidden>
       <button id="mic" type="button" aria-label="Parler à MNLIA" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <input id="msg" autocomplete="off" placeholder="Écrivez à MNLIA…" aria-label="Message pour MNLIA" enterkeyhint="send">
@@ -152,7 +168,7 @@
             <option value="browser">Reconnaissance du navigateur</option>
           </select>
         </label>
-        <div class="checks"><label><input type="checkbox" id="wake"> En mains libres, ne réagir que si on dit « Mnélia »</label></div>
+        <div class="checks"><label><input type="checkbox" id="wakeWord"> En mains libres, ne réagir que si on dit « Mnélia »</label></div>
       </section>
 
       <section id="tab-protocols" role="tabpanel" hidden>
@@ -241,6 +257,10 @@
           <button id="dMic" type="button">Micro</button>
         </div>
         <pre id="diag" class="diag" role="log">Appuie sur un bouton pour tester.</pre>
+        <h3>Mise à jour</h3>
+        <p class="hint" id="verInfo"></p>
+        <button id="upd" type="button">Mettre à jour maintenant</button>
+        <p class="hint">À utiliser si tu ne vois pas les nouveautés : MNLIA oublie sa copie en mémoire et recharge la dernière version. Tes réglages, ta mémoire et tes clés restent.</p>
         <h3>Rappels en attente</h3>
         <ul id="remList" class="list"></ul>
         <h3>Sauvegarde</h3>

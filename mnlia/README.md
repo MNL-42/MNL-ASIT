@@ -12,7 +12,11 @@ Tout est gratuit : chaque option qui pourrait coûter de l'argent est désactiv�
 2. Ouvre `https://MNL-42.github.io/MNL-ASIT/mnlia/` sur le téléphone.
 3. Android (Chrome) : bouton **Installer l'appli** dans Réglages, onglet Cerveau. iPhone (Safari) : Partager, puis **Sur l'écran d'accueil**.
 
-L'appli installée s'ouvre en plein écran et démarre hors ligne. La conversation, elle, a besoin du réseau. Une nouvelle version s'installe toute seule : ferme et rouvre l'appli.
+L'appli installée s'ouvre en plein écran et démarre hors ligne. La conversation, elle, a besoin du réseau.
+
+**Mises à jour.** MNLIA charge toujours la dernière version quand il y a du réseau (la copie gardée en mémoire ne sert que hors ligne). Le numéro de version s'affiche sous le bouton Activer et dans Réglages, onglet Système. Si tu ne vois pas les nouveautés (surtout juste après une publication, GitHub met 1 à 2 minutes à publier), ferme complètement l'appli et rouvre-la, ou touche **Mettre à jour maintenant** (Réglages, Système) : réglages, mémoire et clés sont conservés.
+
+**Erreurs.** Si quelque chose se casse, un bandeau rouge s'affiche en haut de l'écran avec le message : une capture d'écran suffit pour le réparer.
 
 ## Réglages à faire une fois
 

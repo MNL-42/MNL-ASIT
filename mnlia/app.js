@@ -8,6 +8,8 @@ const synth = window.speechSynthesis;
 let awake = false, wakeLock = null, turn = 0, ctl = null, acc = "", thinking = false, curEmo = "", lastSpoke = 0;
 const history = M.convo.load();
 const DEFAULT_LOOK = "Regarde ce que ma caméra voit : décris-le, puis analyse la scène.";
+const BUILD = "3.1";
+$("ver").textContent = "VERSION " + BUILD;
 
 /* ---------- Petits outils ---------- */
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props || {}); for (const k of kids.flat()) if (k) e.append(k); return e; };
@@ -16,7 +18,7 @@ function toast(t) { const n = $("toast"); n.textContent = t; n.hidden = false; c
 const isSilent = () => M.effects().silent;
 function say(text, emo) { if (!text) return; if (isSilent()) H.show(text); else H.enqueue(text, { emo }); }
 function unlockVoice() {
-  if (V) V.unlock();
+  try { if (V) V.unlock(); } catch (e) { console.warn("unlock audio", e); }
   if (synth && window.SpeechSynthesisUtterance) { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; synth.speak(u); } catch {} }
 }
 const clean = s => s.replace(/[*_#`>|]/g, "").replace(/\p{Extended_Pictographic}|️/gu, "").replace(/\s+/g, " ");
@@ -79,7 +81,12 @@ function greet() {
   bootCard();
   if (V && V.route("fr") === "browser" && !isSilent()) setTimeout(() => toast("Astuce : une clé ElevenLabs gratuite (Réglages > Voix) donne à Mnélia une vraie voix française."), 3500);
 }
-$("wake").onclick = () => { unlockVoice(); wake(); greet(); };
+/* Le bouton réagit toujours : même si le son ou la voix posent problème, l'écran se réveille et une erreur éventuelle s'affiche */
+$("wake").onclick = () => {
+  unlockVoice();
+  try { wake(); } catch (e) { toast("Réveil : " + e.message); throw e; }
+  try { greet(); } catch (e) { toast("Salutation : " + e.message); throw e; }
+};
 document.addEventListener("visibilitychange", () => { if (awake) keepOn(); if (document.hidden) { H.stopSpeech(); H.setState("idle"); } });
 
 /* ---------- Conversation ---------- */
@@ -147,6 +154,7 @@ async function ask(q, o = {}) {
 /* ---------- Commandes comprises localement (instantanées, sans appel au cerveau) ---------- */
 function runCommand(c) {
   switch (c.type) {
+    case "hello": { const nm = userName(); H.emotion("joie", .8, 4000); say("Je suis là" + (nm ? ", " + nm : "") + ". Que puis-je faire pour toi ?"); break; }
     case "list": say("Protocoles : " + M.protocols.list().map(p => p.name + (M.protocols.isActive(p.id) ? ", actif" : "")).join(" ; ") + "."); break;
     case "on": activate(c.p); break;
     case "off": deactivate(c.p); break;
@@ -378,7 +386,7 @@ function heard(text) {
   if (hf && M.settings.get().wake) {
     const open = Date.now() - lastSpoke < 25000;   /* la conversation reste ouverte quelques secondes après sa réponse */
     if (!open && !WAKE_RE.test(t)) return;
-    t = t.replace(WAKE_RE, "").trim() || "Je t'écoute";
+    t = t.replace(WAKE_RE, "").trim() || "Mnélia";
   }
   unlockVoice(); wake(); input.value = ""; H.show(text, "you"); handle(t);
 }
@@ -470,7 +478,19 @@ if ("serviceWorker" in navigator) {
     if (!had || reloaded) return;
     if (!awake) { reloaded = true; location.reload(); } else toast("Mise à jour installée : elle sera active à la prochaine ouverture.");
   });
-  addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
+  addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
+      reg.update().catch(() => {});
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+  });
+}
+/* Mise à jour forcée : on oublie la copie gardée en mémoire (pas les réglages) et on recharge */
+async function forceUpdate() {
+  toast("Mise à jour…");
+  try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } catch {}
+  try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch {}
+  location.reload();
 }
 
 /* ---------- Réglages ---------- */
@@ -553,7 +573,7 @@ function voiceInfo() {
   $("voice").onchange = e => H.voice.set(e.target.value);
   $("rate").onchange = e => H.voice.rate(+e.target.value);
   bindSel("stt", "stt", () => { whisperBroken = false; });
-  $("wake").checked = !!M.settings.get().wake; $("wake").onchange = e => M.settings.set({ wake: e.target.checked });
+  $("wakeWord").checked = !!M.settings.get().wake; $("wakeWord").onchange = e => M.settings.set({ wake: e.target.checked });
   const speakTest = (text, o) => { unlockVoice(); wake(); H.stopSpeech(); H.enqueue(text, o); };
   $("test").onclick = () => speakTest("Voici ma voix. Est-ce qu'elle te plaît ?", {});
   $("elTest").onclick = () => { if (!M.settings.get().elKey) return toast("Colle d'abord ta clé ElevenLabs."); V.reset(); speakTest("Bonjour, je suis Mnélia. Voici ma voix en français.", { engine: "eleven", emo: "joie" }); };
@@ -679,6 +699,8 @@ function renderReminders() {
 const diag = t => { $("diag").textContent = t; };
 const ms = t0 => Math.round(performance.now() - t0) + " ms";
 {
+  $("verInfo").textContent = "Version " + BUILD + " de MNLIA.";
+  $("upd").onclick = forceUpdate;
   bindText("tavilyKey", "tavilyKey", () => T.reset());
   $("eco").checked = !!M.settings.get().eco; H.flags.eco = !!M.settings.get().eco;
   $("eco").onchange = e => { M.settings.set({ eco: e.target.checked }); H.flags.eco = e.target.checked; };
