@@ -52,6 +52,19 @@ MNLIA cherche d'abord avec Tavily (sans clé, ou avec une clé gratuite de 1 000
 - **Mémoire** : « retiens que ma sœur s'appelle Clara ». Elle retient aussi seule les faits durables (prénom, proches, goûts) et les retrouve selon la question. Onglet **Mémoire** pour relire et effacer. Les vieux échanges sont résumés en arrière-plan, et la conversation survit à la fermeture de l'appli.
 - **Émotions** : joie, surprise, souci, tendresse, réflexion, malice, tristesse, fermeté, curiosité. Le visage, les yeux, les sourcils, la tête, la joue, le bijou du front et les boucles d'oreilles suivent l'émotion de la réponse. Option désactivable dans l'onglet Cerveau.
 
+## Écrans (widgets)
+
+Demande-les à voix haute ou par écrit, comme n'importe quelle commande ; MNLIA les comprend sur place (rapide, sans appel au cerveau). Le cerveau sait aussi les gérer avec l'outil `screen` pour les demandes plus libres (« affiche la recette du poulet braisé en bas »).
+
+- **Ajouter** : « affiche l'heure en haut à droite », « ajoute un écran météo en bas à gauche », « mets un minuteur de dix minutes », « affiche une note qui dit acheter du pain », « affiche les actualités du Congo », « affiche Wikipédia sur Lumumba ».
+- **Emplacements** : haut, bas, gauche, droite, centre, et les quatre coins. Sans précision, MNLIA choisit un coin libre. Dis **« ici »** ou **« là-bas »** : elle te demande de toucher l'endroit voulu (un cadre en pointillé suit ton doigt).
+- **Types** : heure (aussi celle d'une autre ville), météo, note modifiable, liste à cocher, minuteur, chronomètre, texte libre, recherche internet, Wikipédia, rappels, protocoles, état du système (batterie, réseau).
+- **Modifier** : « déplace la météo en haut à gauche », « agrandis la note », « ajoute du pain à ma liste de courses », « arrête le chrono », « ferme l'écran météo », « ferme tous les écrans ».
+- **Au doigt** : glisse un écran par sa barre de titre ; le bouton en flèches change sa taille ; la croix le ferme ; le bouton rond actualise la météo, la recherche et Wikipédia.
+- **Mémoire** : les écrans reviennent à leur place quand tu rouvres MNLIA, et ils font partie de la sauvegarde. Onglet **Écrans** (ou le bouton en forme de grille) : ajouter, lister, fermer.
+- Protocole **Tableau de bord** : affiche l'heure, la météo et tes rappels ; le désactiver les referme.
+- Maximum dix écrans à la fois. Le minuteur sonne si l'appli reste ouverte.
+
 ## Protocoles
 
 Un protocole = une consigne pour MNLIA, une phrase d'activation et des effets. Dix-neuf sont fournis ; ils se modifient dans l'onglet **Protocoles** (couleur, alias, effets, horaire) et tu peux en créer d'autres.
@@ -111,7 +124,8 @@ Pour envoyer quelque chose, dis par exemple : « envoie-moi un message sur Teleg
 - `voice.js` : voix réseau (ElevenLabs, Groq Orpheus), analyse du son.
 - `ear.js` : micro continu, détection de la parole, transcription Whisper.
 - `mind.js` : API Groq, boucle d'agent, modèles, mémoire, protocoles, connecteurs.
-- `tools.js` : outils du cerveau (internet, météo, Wikipédia, calcul, rappels…).
+- `tools.js` : outils du cerveau (internet, météo, Wikipédia, calcul, rappels, écrans…).
+- `panels.js` : écrans flottants (widgets) et leurs commandes en français.
 - `app.js` : conversation, caméra, surveillance, cartes, réglages.
 - `sw.js`, `manifest.webmanifest`, `icons/` : PWA.
 

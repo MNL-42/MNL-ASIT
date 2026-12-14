@@ -2,13 +2,13 @@
 (() => {
 "use strict";
 const $ = id => document.getElementById(id);
-const M = window.Mind, H = window.MNL, T = window.Tools, V = window.Voice, E = window.Ear;
+const M = window.Mind, H = window.MNL, T = window.Tools, V = window.Voice, E = window.Ear, P = window.Panels;
 const app = $("app"), input = $("msg"), form = $("form"), video = $("camVideo"), snapCv = $("snap");
 const synth = window.speechSynthesis;
 let awake = false, wakeLock = null, turn = 0, ctl = null, acc = "", thinking = false, curEmo = "", lastSpoke = 0;
 const history = M.convo.load();
 const DEFAULT_LOOK = "Regarde ce que ma caméra voit : décris-le, puis analyse la scène.";
-const BUILD = "3.1";
+const BUILD = "3.2";
 $("ver").textContent = "VERSION " + BUILD;
 
 /* ---------- Petits outils ---------- */
@@ -158,7 +158,7 @@ function runCommand(c) {
     case "list": say("Protocoles : " + M.protocols.list().map(p => p.name + (M.protocols.isActive(p.id) ? ", actif" : "")).join(" ; ") + "."); break;
     case "on": activate(c.p); break;
     case "off": deactivate(c.p); break;
-    case "offAll": { const ids = M.protocols.activeIds(); ids.forEach(id => M.protocols.deactivate(id)); say(ids.length ? "Retour à la normale. Tous les protocoles sont désactivés." : "Aucun protocole n'est actif."); break; }
+    case "offAll": { const ids = M.protocols.activeIds(); ids.forEach(id => { M.protocols.deactivate(id); const pr = M.protocols.list().find(x => x.id === id); if (pr && P) P.protoOff(pr); }); say(ids.length ? "Retour à la normale. Tous les protocoles sont désactivés." : "Aucun protocole n'est actif."); break; }
     case "unknown": say("Je ne connais pas de protocole « " + c.name + " ». Tu peux le créer dans les réglages."); break;
     case "camera": if (c.on) look(); else { camClose(); say("Caméra fermée."); } break;
     case "look": look(); break;
@@ -166,6 +166,9 @@ function runCommand(c) {
   }
 }
 function handle(q) {
+  /* Les écrans (« affiche l'heure en haut à droite ») sont compris sur place, sans passer par le cerveau */
+  const pc = P && P.command(q);
+  if (pc) { H.show(q, "you"); const r = P.run(pc); if (r && r.say) say(r.say, r.emo); return; }
   const c = M.command(q);
   if (c) { H.show(q, "you"); runCommand(c); return; }
   ask(q, { image: cam.stream ? snap() : null });
@@ -184,10 +187,12 @@ function activate(p, o = {}) {
   if (!was && p.notify) M.alert("Protocole " + p.name + " activé.").then(r => { if (r.total) toast("Alerte envoyée à " + r.sent + " connecteur(s) sur " + r.total + "."); });
   if (fx.look && !cam.stream) camOpen();
   if (fx.sos) sos();
+  if (fx.panels && P) P.protoOn(p);
 }
 function deactivate(p, o = {}) {
   const was = M.protocols.isActive(p.id);
   M.protocols.deactivate(p.id);
+  if (P && p.fx && p.fx.panels) P.protoOff(p);
   if (!o.quiet) say(p.name + (was ? " désactivé." : " n'était pas actif."));
   else if (was) toast(p.name + " désactivé.");
 }
@@ -364,7 +369,7 @@ async function watchTick() {
 /* ---------- Double tap : ouvre ou ferme la caméra ---------- */
 let lastTap = 0, lx = 0, ly = 0;
 app.addEventListener("pointerup", e => {
-  if (e.target.closest("button,input,select,textarea,label,summary,a,#sheet,#cam,form")) return;
+  if (e.target.closest("button,input,select,textarea,label,summary,a,#sheet,#cam,form,.pn,#plc")) return;
   const t = e.timeStamp;   /* l'heure réelle du toucher : fiable même si l'écran rame */
   if (t - lastTap < 320 && Math.hypot(e.clientX - lx, e.clientY - ly) < 40) { lastTap = 0; toggleCam(); }
   else { lastTap = t; lx = e.clientX; ly = e.clientY; }
@@ -500,6 +505,7 @@ function selectTab(t) {
   document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
   document.querySelectorAll(".sheetBody>section").forEach(s => { s.hidden = s.id !== "tab-" + t; });
   if (t === "system") renderReminders();
+  if (t === "screens") renderScreens();
 }
 $("menuBtn").onclick = () => openSheet("brain");
 $("sheetClose").onclick = closeSheet;
@@ -586,6 +592,54 @@ function voiceInfo() {
   M.on(voiceInfo); voiceInfo();
 }
 
+/* Écrans (widgets) */
+const SC_ARG = { weather: ["Ville (facultatif)", "Ex. : Kinshasa"], clock: ["Ville (facultatif)", "Ex. : New York"], wiki: ["Sujet", "Ex. : Patrice Lumumba"], search: ["Recherche (facultatif)", "Ex. : actualités du Congo"], note: ["Texte (facultatif)", ""], list: ["Éléments séparés par des virgules (facultatif)", "Ex. : pain, lait, œufs"], text: ["Texte à afficher", ""], timer: ["Minutes", "Ex. : 10"] };
+function syncScArg() {
+  const a = SC_ARG[$("scKind").value];
+  $("scQ").hidden = !a;
+  if (a) { $("scQ").firstChild.textContent = a[0] + " "; $("scQin").placeholder = a[1]; }
+}
+function renderScreens() {
+  if (!P) return;
+  const l = P.list();
+  $("scList").replaceChildren(...(l.length ? l.map(x => {
+    const del = el("button", { type: "button", className: "danger", textContent: "Fermer" });
+    del.onclick = () => P.removeById(x.id);
+    return el("li", {}, el("div", { className: "top" }, el("span", { className: "name", textContent: x.title })), el("div", { className: "acts" }, el("span", { className: "badge", textContent: x.zone || "au milieu" }), el("span", { className: "badge", textContent: x.size === "s" ? "petit" : x.size === "m" ? "moyen" : "grand" }), del));
+  }) : [el("li", {}, el("div", { className: "desc", textContent: "Aucun écran ouvert. Ajoutes-en un ci-dessus, ou demande-le à voix haute." }))]));
+}
+if (P) {
+  P.kinds().forEach(k => $("scKind").append(new Option(k.label, k.id)));
+  P.zones().forEach(z => $("scWhere").append(new Option(z.label.replace(/^./, c => c.toUpperCase()), z.id)));
+  $("scKind").onchange = syncScArg; syncScArg();
+  $("scAdd").onclick = () => {
+    const r = P.addFromUI($("scKind").value, $("scWhere").value, $("scQin").value);
+    if (r === "query") return toast("Indique le sujet à chercher.");
+    if (r === "text") return toast("Écris le texte à afficher.");
+    if (r === "max") return toast("Trop d'écrans : ferme-en un d'abord.");
+    $("scQin").value = "";
+    if (r === "here") { closeSheet(); toast("Touche l'endroit où tu veux l'écran."); } else { closeSheet(); if (r === "dup") toast("Cet écran existe déjà : je l'ai amené devant."); }
+  };
+  $("scClear").onclick = () => { P.closeAll(); };
+  $("scrBtn").onclick = () => openSheet("screens");
+  P.onChange(() => { if (!$("sheet").hidden && !$("tab-screens").hidden) renderScreens(); });
+  P.hooks.say = (t, e) => say(t, e);
+  P.hooks.toast = toast;
+  P.hooks.build = BUILD;
+  P.hooks.alarm = txt => {
+    card({ title: "MINUTEUR", big: "", lines: [txt], ttl: 15000 }); notify("MNLIA", txt);
+    try { if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]); } catch {}
+    H.glitch(); say(txt, "joie");
+  };
+  P.hooks.toggleProtocol = id => {
+    const pr = M.protocols.list().find(x => x.id === id); if (!pr) return;
+    unlockVoice();
+    if (pr.fx && pr.fx.once) { wake(); activate(pr); return; }
+    if (M.protocols.isActive(id)) deactivate(pr, { quiet: true }); else activate(pr, { quiet: true });
+  };
+  T.hooks.screen = a => P.tool(a);
+} else $("scrBtn").hidden = true;
+
 /* Protocoles */
 function resetProtoForm() {
   $("protoForm").reset(); $("pId").value = ""; $("protoSummary").textContent = "Nouveau protocole"; $("protoNew").open = false;
@@ -597,7 +651,7 @@ function renderProtocols() {
     sw.setAttribute("role", "switch"); sw.setAttribute("aria-checked", String(on)); sw.setAttribute("aria-label", p.name);
     sw.onclick = () => { unlockVoice(); wake(); if (M.protocols.isActive(p.id)) deactivate(p); else activate(p); };
     const fx = p.fx || {}, sc = p.schedule || {};
-    const badges = [fx.watch && "caméra", fx.look && "caméra", fx.noRed && "sans rouge", fx.silent && "silencieux", fx.handsfree && "mains libres", fx.dim && "tamisé", fx.tint && "teinte " + fx.tint, fx.lang && "voix " + fx.lang, fx.sos && "position", fx.noMemory && "sans mémoire", fx.ask && "action", (sc.on || sc.off) && "horaire " + (sc.on || "…") + "–" + (sc.off || "…"), p.notify && "alertes"]
+    const badges = [fx.watch && "caméra", fx.look && "caméra", fx.noRed && "sans rouge", fx.silent && "silencieux", fx.handsfree && "mains libres", fx.dim && "tamisé", fx.tint && "teinte " + fx.tint, fx.lang && "voix " + fx.lang, fx.sos && "position", fx.noMemory && "sans mémoire", fx.panels && "écrans", fx.ask && "action", (sc.on || sc.off) && "horaire " + (sc.on || "…") + "–" + (sc.off || "…"), p.notify && "alertes"]
       .filter((x, i, a) => x && a.indexOf(x) === i).map(x => el("span", { className: "badge", textContent: x }));
     const edit = el("button", { type: "button", textContent: "Modifier" });
     edit.onclick = () => {

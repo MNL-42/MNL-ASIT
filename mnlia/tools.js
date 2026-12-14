@@ -24,7 +24,7 @@ async function geocode(name) {
   const j = await jget("https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&format=json&name=" + encodeURIComponent(name));
   const r = j.results && j.results[0];
   if (!r) throw new Error("lieu introuvable : " + name);
-  return { lat: r.latitude, lon: r.longitude, name: r.name + (r.country ? ", " + r.country : "") };
+  return { lat: r.latitude, lon: r.longitude, name: r.name + (r.country ? ", " + r.country : ""), tz: r.timezone || "" };
 }
 async function here() {
   const s = M.settings.get();
@@ -36,22 +36,31 @@ async function here() {
   M.settings.set({ lastPos: p });
   return p;
 }
-async function weather({ place }) {
+/* Données brutes de la météo (servent à la fois à la réponse parlée et à l'écran « Météo ») */
+async function weatherData(place) {
   const loc = place ? await geocode(place) : await here();
   const j = await jget("https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon + "&timezone=auto&forecast_days=3&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max");
-  const c = j.current, d = j.daily, w = k => WMO[k] || "temps variable";
+  return { loc, c: j.current, d: j.daily, w: k => WMO[k] || "temps variable" };
+}
+async function weather({ place }) {
+  const { loc, c, d, w } = await weatherData(place);
   const day = i => ["aujourd'hui", "demain", "après-demain"][i] + " " + Math.round(d.temperature_2m_min[i]) + " à " + Math.round(d.temperature_2m_max[i]) + " °C, " + w(d.weather_code[i]) + ", pluie " + (d.precipitation_probability_max[i] ?? 0) + " %";
   card({ title: "MÉTÉO · " + loc.name.toUpperCase(), big: Math.round(c.temperature_2m) + "°", lines: [w(c.weather_code), "Ressenti " + Math.round(c.apparent_temperature) + "° · humidité " + c.relative_humidity_2m + " %", "Vent " + Math.round(c.wind_speed_10m) + " km/h", "Demain " + Math.round(d.temperature_2m_min[1]) + "–" + Math.round(d.temperature_2m_max[1]) + "°"], ttl: 14000 });
   return loc.name + " maintenant : " + Math.round(c.temperature_2m) + " °C (ressenti " + Math.round(c.apparent_temperature) + "), " + w(c.weather_code) + ", humidité " + c.relative_humidity_2m + " %, vent " + Math.round(c.wind_speed_10m) + " km/h. Prévisions : " + [0, 1, 2].map(day).join(" ; ") + ".";
 }
 
 /* ---------- Wikipédia ---------- */
-async function wiki({ q }) {
+async function wikiData(q) {
   const s = await jget("https://fr.wikipedia.org/w/api.php?action=query&list=search&srlimit=1&format=json&origin=*&srsearch=" + encodeURIComponent(q));
   const hit = s.query && s.query.search && s.query.search[0];
-  if (!hit) return "Aucun article Wikipédia pour « " + q + " ».";
+  if (!hit) return null;
   const j = await jget("https://fr.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(hit.title.replace(/ /g, "_")));
-  const text = (j.extract || "").slice(0, 900);
+  return { title: j.title || hit.title, text: (j.extract || "").slice(0, 900), url: (j.content_urls && j.content_urls.mobile && j.content_urls.mobile.page) || "" };
+}
+async function wiki({ q }) {
+  const w = await wikiData(q);
+  if (!w) return "Aucun article Wikipédia pour « " + q + " ».";
+  const j = { title: w.title }, hit = { title: w.title }, text = w.text;
   card({ title: "WIKIPÉDIA", big: "", lines: [j.title || hit.title, text.slice(0, 140) + (text.length > 140 ? "…" : "")], ttl: 12000 });
   return (j.title || hit.title) + " : " + text;
 }
@@ -82,19 +91,25 @@ function formatSearch(r) {
   const src = r.results.slice(0, 4).map((x, i) => (i + 1) + ". " + x.title + " (" + host(x.url) + ")" + (x.text ? " : " + x.text : ""));
   return (r.answer ? "Synthèse : " + r.answer + "\n" : "") + (src.length ? "Sources :\n" + src.join("\n") : "");
 }
-async function webSearch({ q }, o = {}) {
-  q = String(q || "").trim().slice(0, 300);
-  if (!q) return "Requête vide.";
+/* Résultats bruts de la recherche (moteurs essayés dans l'ordre) : utilisés par la réponse parlée et par l'écran « Recherche » */
+async function searchRaw(q, o = {}) {
   const engines = [["tavily", tavily], ["groq", M.hasKey() ? groqSearch : null]].filter(e => e[1] && ok(e[0]) && (!o.only || o.only === e[0]));
   const errs = [];
   for (const [name, fn] of engines) {
-    try {
-      const r = await fn(q);
-      card({ title: "RECHERCHE", big: "", lines: [q.slice(0, 70), ...r.results.slice(0, 3).map(x => host(x.url))], ttl: 9000 });
-      T.last = name;
-      return formatSearch(r).slice(0, 2400);
-    } catch (e) { errs.push(name + " : " + (e.message || e)); bad[name] = Date.now() + 10 * 6e4; }
+    try { const r = await fn(q); T.last = name; return { ...r, engine: name }; }
+    catch (e) { errs.push(name + " : " + (e.message || e)); bad[name] = Date.now() + 10 * 6e4; }
   }
+  throw Object.assign(new Error(errs.join(" ; ") || "moteur indisponible"), { errs });
+}
+async function webSearch({ q }, o = {}) {
+  q = String(q || "").trim().slice(0, 300);
+  if (!q) return "Requête vide.";
+  const errs = [];
+  try {
+    const r = await searchRaw(q, o);
+    card({ title: "RECHERCHE", big: "", lines: [q.slice(0, 70), ...r.results.slice(0, 3).map(x => host(x.url))], ttl: 9000 });
+    return formatSearch(r).slice(0, 2400);
+  } catch (e) { errs.push(...(e.errs || [e.message])); }
   if (o.only) throw new Error(errs.join(" ; ") || "moteur indisponible");
   try { const w = await wiki({ q }); return "La recherche web est indisponible (" + errs.join(" ; ") + "). Voici Wikipédia : " + w; }
   catch { return "Recherche web indisponible (" + errs.join(" ; ") + "). Réponds avec tes connaissances en précisant qu'elles peuvent être dépassées."; }
@@ -176,10 +191,23 @@ function defs() {
   d.push(fn("forget", "Oublie un souvenir.", { text: str("Mots du souvenir à oublier") }, ["text"]));
   d.push(fn("protocol", "Active ou désactive un protocole de la liste.", { name: str("Nom exact"), on: { type: "boolean" } }, ["name", "on"]));
   d.push(fn("look", "Regarde avec la caméra et décris ce qu'elle voit.", { question: str("Ce qu'il faut chercher (facultatif)") }));
+  d.push(fn("screen", "Gère les écrans flottants (widgets) affichés sur l'écran du téléphone : ajouter, déplacer, modifier, agrandir, retirer, lister. À utiliser dès que l'utilisateur demande d'afficher quelque chose à l'écran ou à un endroit.", {
+    action: { type: "string", enum: ["add", "move", "update", "resize", "remove", "clear", "list"], description: "add par défaut" },
+    kind: { type: "string", enum: ["clock", "weather", "note", "list", "timer", "stopwatch", "text", "search", "wiki", "reminders", "protocols", "status"], description: "clock=heure, weather=météo, note=note modifiable, list=liste à cocher, timer=minuteur, stopwatch=chronomètre, text=texte libre que TU rédiges (recette, résumé, consignes…), search=résultats web d'une requête, wiki=Wikipédia, reminders=rappels, protocols=protocoles, status=batterie et système" },
+    where: str("Emplacement : haut gauche, haut, haut droite, gauche, centre, droite, bas gauche, bas, bas droite. « ici » ou « là-bas » : l'utilisateur touche ensuite l'endroit voulu. Vide : emplacement libre choisi automatiquement."),
+    size: { type: "string", enum: ["petit", "moyen", "grand"] },
+    title: str("Titre court de l'écran (facultatif)"),
+    text: str("Contenu : texte d'une note ou d'un écran texte ; éléments d'une liste, un par ligne"),
+    place: str("Ville (météo, ou heure d'un autre lieu)"),
+    query: str("Requête (search ou wiki)"),
+    minutes: { type: "number", description: "Durée du minuteur en minutes" },
+    target: str("Pour move, update, resize, remove : le type (ex. weather), le titre ou l'id de l'écran visé"),
+    append: { type: "boolean", description: "update : ajouter au contenu au lieu de le remplacer (par défaut : ajoute pour une liste, remplace pour une note ou un texte)" }
+  }));
   if (M.connectors.list().some(c => c.type !== "mcp")) d.push(fn("send", "Envoie un message par un connecteur.", { to: str("Nom exact du connecteur"), text: str("Message") }, ["to", "text"]));
   return d;
 }
-const LABELS = { web_search: "Je cherche sur internet…", weather: "Je regarde la météo…", wiki: "Je consulte Wikipédia…", calc: "Je calcule…", now: "Je vérifie l'heure…", remind: "Je programme le rappel…", remember: "Je retiens ça…", forget: "J'oublie ça…", protocol: "Je règle les protocoles…", look: "Je regarde…", send: "J'envoie le message…" };
+const LABELS = { web_search: "Je cherche sur internet…", weather: "Je regarde la météo…", wiki: "Je consulte Wikipédia…", calc: "Je calcule…", now: "Je vérifie l'heure…", remind: "Je programme le rappel…", remember: "Je retiens ça…", forget: "J'oublie ça…", protocol: "Je règle les protocoles…", look: "Je regarde…", screen: "Je règle l'écran…", send: "J'envoie le message…" };
 
 async function run(name, a) {
   a = a || {};
@@ -203,10 +231,14 @@ async function run(name, a) {
       if (!hooks.look) throw new Error("caméra indisponible");
       return await hooks.look(a.question || "");
     }
+    case "screen": {
+      if (!hooks.screen) throw new Error("écrans indisponibles");
+      return await hooks.screen(a);
+    }
     case "send": return "Message " + (await M.sendByName(a.to, a.text)) + " via " + a.to + ".";
     default: throw new Error("outil inconnu : " + name);
   }
 }
 
-const T = window.Tools = { hooks, defs, run, labels: LABELS, reminders, webSearch, calc, weather, wiki, ok, last: "", reset() { for (const k in bad) delete bad[k]; } };
+const T = window.Tools = { hooks, defs, run, labels: LABELS, reminders, webSearch, calc, weather, wiki, geocode, weatherData, wikiData, searchRaw, ok, last: "", reset() { for (const k in bad) delete bad[k]; } };
 })();

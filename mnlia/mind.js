@@ -92,6 +92,10 @@ const DEFAULT_PROTOCOLS = [
     desc: "Un point sur ta journée : date, météo, actualité et un conseil pour bien démarrer. Dans Modifier, règle une heure de début pour qu'il se lance tout seul chaque jour (appli ouverte).",
     prompt: "", fx: { once: true, ask: "Fais mon briefing du jour : salue-moi (par mon prénom si tu le connais), donne la date, la météo du jour avec l'outil weather, un fait marquant de l'actualité avec web_search, puis un conseil bref pour bien commencer la journée. Huit phrases au maximum, ton chaleureux." },
     say: "", notify: false },
+  { id: "tableau", builtin: true, name: "Tableau de bord", aliases: ["tableau de bord", "dashboard", "mon tableau de bord", "mon dashboard"],
+    desc: "Affiche sur l'écran l'heure, la météo et tes rappels. En le désactivant, ces écrans se referment.",
+    prompt: "", fx: { panels: [{ kind: "clock", where: "haut droite", size: "petit" }, { kind: "weather", where: "haut gauche", size: "moyen" }, { kind: "reminders", where: "bas droite", size: "moyen" }] },
+    say: "Tableau de bord affiché.", notify: false },
   { id: "alerterouge", builtin: true, name: "Alerte rouge", aliases: ["alerte rouge", "mode combat", "mode tactique"],
     desc: "Écran rouge et ton tactique : phrases ultra courtes et factuelles.",
     prompt: "Ton tactique : phrases ultra courtes, factuelles, sans fioritures.", fx: { tint: "rouge" }, say: "Alerte rouge. Je vous écoute.", notify: false }
@@ -122,6 +126,7 @@ for (const d of DEFAULT_PROTOCOLS) {
 store.set("settings", S.settings); store.set("protocols", S.protocols);
 
 const listeners = [];
+const extras = [];   /* lignes ajoutées à la consigne système par d'autres modules (ex. les écrans) */
 const on = fn => listeners.push(fn);
 const emit = () => listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
 const persist = k => store.set(k, S[k]);
@@ -267,7 +272,7 @@ function command(raw) {
   if (words <= 5 && (/^(active|activer|reactive|reactiver|reveille|reveiller|allume|allumer|demarre|demarrer|lance|lancer)(\s+toi)?(\s+(mnelia|mnlia|nelia|melia|manelia|menelia|mnelya|nelya))?$/.test(t) && /toi|nelia|nlia|nelya|melia/.test(t) || /^(mnelia|mnlia|nelia|melia|manelia|menelia|tu es la|es tu la|tu m entends|tu m entends bien|tu es reveillee)$/.test(t))) return { type: "hello" };
   if (/^(quels|quelle|quelles|liste|affiche|montre|donne)\b.*\b(protocoles?|modes?)\b/.test(t) || /^protocoles?$/.test(t)) return { type: "list" };
   if (/^(reviens a la normale|retour a la normale|mode normal|reinitialise|reinitialiser)/.test(t)) return { type: "offAll" };
-  if (words <= 8 && (m = t.match(/^(desactive|desactiver|desactivez|arrete|arreter|arretez|coupe|couper|stoppe|stopper|termine|annule|eteins|sors du|sors de)\s+(.*)$/))) {
+  if (words <= 8 && (m = t.match(/^(desactive|desactiver|desactivez|arrete|arreter|arretez|coupe|couper|stoppe|stopper|termine|annule|eteins|sors du|sors de|ferme|fermer|enleve|enlever|retire|retirer|cache|masque)\s+(.*)$/))) {
     const rest = m[2];
     if (/^(tous|toutes|tout)?\s*(les\s+)?(protocoles?|modes?)?$/.test(rest) && /tou|protocole/.test(rest)) return { type: "offAll" };
     const p = protocols.find(rest);
@@ -275,7 +280,7 @@ function command(raw) {
     if (/camera/.test(rest)) return { type: "camera", on: false };
     if (/protocole/.test(rest)) return { type: "unknown", name: rest.replace(/^.*protocoles?\s*/, "") };
   }
-  if (words <= 9 && (m = t.match(/^(active|activer|activez|lance|lancer|lancez|enclenche|enclencher|demarre|demarrer|mets|mettre|met|passe|passer|bascule|basculer)\s+(.*)$/))) {
+  if (words <= 9 && (m = t.match(/^(active|activer|activez|lance|lancer|lancez|enclenche|enclencher|demarre|demarrer|mets|mettre|met|passe|passer|bascule|basculer|affiche|afficher|montre|montrer|ouvre|ouvrir)\s+(.*)$/))) {
     const rest = m[2];
     const p = protocols.find(rest);
     if (p) return { type: "on", p };
@@ -362,7 +367,8 @@ function system(query, o = {}) {
     tools ? (fx.noMemory ? "Ne retiens rien (mode confidentiel)." : "Quand l'utilisateur t'apprend un fait durable (son nom, un proche, une préférence, une règle) ou te corrige, appelle remember.") : (fx.noMemory ? "" : "Pour retenir un fait durable, termine par [[retenir: le fait]]."),
     !tools && names.length && "Connecteurs d'envoi : " + names.join(", ") + ". Pour envoyer : [[envoyer: NomExact | texte]].",
     mcp ? "Tu disposes d'outils via des serveurs MCP connectés : utilise-les quand c'est utile." : (tools ? "" : "Tu n'as pas accès à internet."),
-    "Une image jointe est ce que voit ta caméra : décris-la précisément puis analyse-la, sans rien inventer."
+    "Une image jointe est ce que voit ta caméra : décris-la précisément puis analyse-la, sans rien inventer.",
+    ...extras.map(f => { try { return f({ tools }); } catch { return ""; } })
   ].filter(Boolean).join("\n");
 }
 
@@ -546,7 +552,7 @@ const sentinelSystem = extra => "Tu es MNLIA en mode sentinelle. Tu reçois une 
 
 window.Mind = {
   settings, hasKey, models, memory, convo, protocols, connectors, TYPES, on, command, chat, complete, parse, send, sendByName, alert: alertAll,
-  effects: protocols.effects, sentinelSystem, norm, API,
+  effects: protocols.effects, sentinelSystem, norm, API, extras,
   reset() { for (const k of ["settings", "memory", "protocols", "active", "connectors", "models", "convo", "summary", "digest"]) { try { localStorage.removeItem("mnlia." + k); } catch {} } }
 };
 })();

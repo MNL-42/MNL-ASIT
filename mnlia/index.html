@@ -48,7 +48,12 @@
     </div>
   </div>
 
+  <div id="panels" aria-label="Écrans"></div>
   <div id="cards" aria-live="polite"></div>
+  <div id="plc" hidden>
+    <div id="plcGhost" hidden></div>
+    <div class="plc-b" role="status"><span id="plcTxt">Touche l'endroit où tu veux l'écran.</span><button id="plcNo" type="button">Annuler</button></div>
+  </div>
 
   <header>
     <div>
@@ -58,6 +63,7 @@
     </div>
     <div class="tools">
       <button id="fsBtn" type="button" hidden>Plein écran</button>
+      <button id="scrBtn" type="button" aria-label="Écrans" title="Écrans"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></button>
       <button id="menuBtn" type="button" aria-haspopup="dialog">Réglages</button>
     </div>
   </header>
@@ -79,6 +85,7 @@
       <div class="tabs" role="tablist">
         <button role="tab" data-tab="brain" aria-selected="true">Cerveau</button>
         <button role="tab" data-tab="voice" aria-selected="false">Voix</button>
+        <button role="tab" data-tab="screens" aria-selected="false">Écrans</button>
         <button role="tab" data-tab="protocols" aria-selected="false">Protocoles</button>
         <button role="tab" data-tab="memory" aria-selected="false">Mémoire</button>
         <button role="tab" data-tab="connectors" aria-selected="false">Connecteurs</button>
@@ -169,6 +176,18 @@
           </select>
         </label>
         <div class="checks"><label><input type="checkbox" id="wakeWord"> En mains libres, ne réagir que si on dit « Mnélia »</label></div>
+      </section>
+
+      <section id="tab-screens" role="tabpanel" hidden>
+        <p class="hint">Dis par exemple : « affiche l'heure en haut à droite », « ajoute un écran météo en bas », « affiche une note ici » (puis touche l'endroit voulu), « mets un minuteur de dix minutes », « ajoute du pain à ma liste de courses », « ferme l'écran météo », « ferme tous les écrans ». Un écran se déplace au doigt par sa barre de titre.</p>
+        <label for="scKind">Ajouter un écran <select id="scKind"></select></label>
+        <label for="scWhere">Où ?
+          <select id="scWhere"><option value="">Automatique</option><option value="here">Je touche l'endroit</option></select>
+        </label>
+        <label id="scQ" for="scQin" hidden>Sujet <input id="scQin" maxlength="120" placeholder="Ex. : Kinshasa"></label>
+        <div class="row"><button id="scAdd" type="button">Ajouter</button><button id="scClear" type="button" class="danger">Tout fermer</button></div>
+        <ul id="scList" class="list"></ul>
+        <p class="hint">Les écrans gardent leur place quand tu rouvres MNLIA. La météo, la recherche et Wikipédia s'actualisent avec le bouton rond de leur barre de titre.</p>
       </section>
 
       <section id="tab-protocols" role="tabpanel" hidden>
@@ -282,6 +301,7 @@
 <script src="voice.js"></script>
 <script src="ear.js"></script>
 <script src="holo.js"></script>
+<script src="panels.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
