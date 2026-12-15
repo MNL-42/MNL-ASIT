@@ -2,13 +2,13 @@
 (() => {
 "use strict";
 const $ = id => document.getElementById(id);
-const M = window.Mind, H = window.MNL, T = window.Tools, V = window.Voice, E = window.Ear, P = window.Panels;
+const M = window.Mind, H = window.MNL, T = window.Tools, V = window.Voice, E = window.Ear, P = window.Panels, F = window.Faces;
 const app = $("app"), input = $("msg"), form = $("form"), video = $("camVideo"), snapCv = $("snap");
 const synth = window.speechSynthesis;
 let awake = false, wakeLock = null, turn = 0, ctl = null, acc = "", thinking = false, curEmo = "", lastSpoke = 0;
 const history = M.convo.load();
 const DEFAULT_LOOK = "Regarde ce que ma caméra voit : décris-le, puis analyse la scène.";
-const BUILD = "3.2";
+const BUILD = "3.3";
 $("ver").textContent = "VERSION " + BUILD;
 
 /* ---------- Petits outils ---------- */
@@ -50,7 +50,11 @@ function errorCopy(e, vision) {
 function card(o) {
   const box = $("cards");
   while (box.children.length >= 3) box.firstChild.remove();
-  const c = el("div", { className: "hcard" }, el("div", { className: "ct", textContent: o.title || "" }), o.big ? el("div", { className: "cb", textContent: o.big }) : null, ...(o.lines || []).map(l => el("div", { className: "cl", textContent: l })));
+  const lines = (o.lines || []).map(l => el("div", { className: "cl", textContent: l }));
+  /* Carte de personne : photo ronde, nom, informations, bouton facultatif */
+  const body = o.img ? el("div", { className: "fr" }, el("img", { className: "cimg", src: o.img, alt: "" }), el("div", { className: "ftx" }, el("div", { className: "cn", textContent: o.name || "" }), ...lines)) : null;
+  const c = el("div", { className: "hcard" + (o.cls ? " " + o.cls : "") }, el("div", { className: "ct", textContent: o.title || "" }), o.big ? el("div", { className: "cb", textContent: o.big }) : null, body || lines);
+  if (o.btn) { const b = el("button", { type: "button", className: "cbtn", textContent: o.btn.label }); b.onclick = () => { c.remove(); o.btn.on(); }; c.append(b); }
   box.append(c);
   setTimeout(() => { c.classList.add("out"); setTimeout(() => c.remove(), 600); }, o.ttl || 8000);
 }
@@ -87,7 +91,7 @@ $("wake").onclick = () => {
   try { wake(); } catch (e) { toast("Réveil : " + e.message); throw e; }
   try { greet(); } catch (e) { toast("Salutation : " + e.message); throw e; }
 };
-document.addEventListener("visibilitychange", () => { if (awake) keepOn(); if (document.hidden) { H.stopSpeech(); H.setState("idle"); } });
+document.addEventListener("visibilitychange", () => { if (awake) keepOn(); if (document.hidden) { H.stopSpeech(); H.setState("idle"); } faceSync(); });
 
 /* ---------- Conversation ---------- */
 const quota = { text: "" };
@@ -167,11 +171,14 @@ function runCommand(c) {
 }
 function handle(q) {
   /* Les écrans (« affiche l'heure en haut à droite ») sont compris sur place, sans passer par le cerveau */
+  const fc = faceCommand(q);
+  if (fc) { H.show(q, "you"); fc(); return; }
   const pc = P && P.command(q);
   if (pc) { H.show(q, "you"); const r = P.run(pc); if (r && r.say) say(r.say, r.emo); return; }
   const c = M.command(q);
   if (c) { H.show(q, "you"); runCommand(c); return; }
-  ask(q, { image: cam.stream ? snap() : null });
+  const img = cam.stream ? snap() : null;
+  ask(img ? q + faceNote() : q, { image: img, display: q });
 }
 form.onsubmit = e => { e.preventDefault(); const q = input.value.trim(); if (!q) return; input.value = ""; input.blur(); unlockVoice(); handle(q); };
 
@@ -217,7 +224,7 @@ function applyEffects() {
   setHandsFree(awake && f.handsfree);
   renderProtocols();
 }
-M.on(() => { applyEffects(); renderMemory(); renderConnectors(); });
+M.on(() => { applyEffects(); renderMemory(); renderConnectors(); faceSync(); });
 
 /* Protocoles à horaires : activés et désactivés tout seuls à l'heure dite, tant que l'appli est ouverte */
 const schedState = {};
@@ -268,7 +275,7 @@ async function sos() {
       where = "https://maps.google.com/?q=" + pos.coords.latitude.toFixed(6) + "," + pos.coords.longitude.toFixed(6) + " (précision " + Math.round(pos.coords.accuracy) + " m)";
     } catch {}
   }
-  const img = cam.stream ? snap(768, .65) : null;
+  const img = cam.stream ? snap(768, .65, false) : null;
   const r = await M.alert("SOS MNLIA — " + new Date().toLocaleString("fr-FR") + "\nPosition : " + where, img);
   if (!r.total) { say("Aucun connecteur d'alerte n'est configuré. Appelle les secours directement si besoin."); toast("SOS : ajoute un connecteur d'alerte dans les réglages."); }
   else if (r.sent) toast("SOS envoyé à " + r.sent + " connecteur(s) sur " + r.total + ".");
@@ -277,6 +284,8 @@ async function sos() {
 
 /* ---------- Caméra ---------- */
 const cam = { stream: null, facing: "environment" };
+let faceCache = { t: 0, r: null }, faceLast = {}, faceTok = 0, faceDown = 0, faceUnkAt = 0, faceWarnAt = 0, snapBlurred = 0;
+const fset = () => M.settings.get();
 async function camOpen() {
   if (cam.stream) return true;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say("La caméra n'est pas disponible ici."); return false; }
@@ -288,17 +297,35 @@ async function camOpen() {
   }
   video.srcObject = cam.stream; await video.play().catch(() => {});
   $("cam").hidden = false;
+  faceLast = {}; faceSync();
   return true;
 }
 function camClose() {
   if (!cam.stream) return;
   cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; video.srcObject = null; $("cam").hidden = true;
+  faceSync();
 }
 async function camFlip() { cam.facing = cam.facing === "environment" ? "user" : "environment"; if (cam.stream) { camClose(); await camOpen(); } }
-function snap(max = 1024, q = .72) {
+let pxCv = null;
+/* Les personnes reconnues sont pixelisées avant que l'image parte vers l'IA (réglable) ; pas pour le SOS (redact = false) */
+function snap(max = 1024, q = .72, redact = true) {
   if (!cam.stream || !video.videoWidth) return null;
   const s = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight)), w = Math.round(video.videoWidth * s), h = Math.round(video.videoHeight * s);
-  snapCv.width = w; snapCv.height = h; snapCv.getContext("2d").drawImage(video, 0, 0, w, h);
+  snapCv.width = w; snapCv.height = h; const g = snapCv.getContext("2d"); g.drawImage(video, 0, 0, w, h);
+  snapBlurred = 0;
+  const fc = faceCache;
+  if (redact && F && fset().faceBlur !== false && fc.r && Date.now() - fc.t < 5000 && fc.r.vw === video.videoWidth) {
+    const t = pxCv || (pxCv = document.createElement("canvas"));
+    for (const f of fc.r.faces) {
+      if (!f.person) continue;
+      const m = f.box.w * .22, x = Math.max(0, (f.box.x - m) * s), y = Math.max(0, (f.box.y - m) * s), bw = Math.min(w - x, (f.box.w + 2 * m) * s), bh = Math.min(h - y, (f.box.h + 2 * m) * s);
+      if (bw < 4 || bh < 4) continue;
+      t.width = Math.max(2, Math.round(bw / 14)); t.height = Math.max(2, Math.round(bh / 14));
+      t.getContext("2d").drawImage(snapCv, x, y, bw, bh, 0, 0, t.width, t.height);
+      g.imageSmoothingEnabled = false; g.drawImage(t, 0, 0, t.width, t.height, x, y, bw, bh); g.imageSmoothingEnabled = true;
+      snapBlurred++;
+    }
+  }
   return snapCv.toDataURL("image/jpeg", q).split(",")[1];
 }
 async function look(q) {
@@ -306,23 +333,231 @@ async function look(q) {
   H.setState("see");
   if (!(await camOpen())) { H.setState("idle"); return; }
   await new Promise(r => setTimeout(r, video.videoWidth ? 200 : 900));
+  await refreshFaces();
   const img = snap();
   if (!img) { say("Je n'obtiens pas d'image."); H.setState("idle"); return; }
-  ask(q || M.effects().lookPrompt || DEFAULT_LOOK, { image: img, display: "Je regarde…" });
+  ask((q || M.effects().lookPrompt || DEFAULT_LOOK) + faceNote(), { image: img, display: "Je regarde…" });
 }
 /* Outil « look » : le cerveau texte demande ce que voit la caméra, la vision répond en texte */
 T.hooks.look = async q => {
   if (!(await camOpen())) return "La caméra n'est pas accessible.";
   await new Promise(r => setTimeout(r, video.videoWidth ? 200 : 900));
+  await refreshFaces();
   const img = snap(900, .7);
   if (!img) return "Je n'obtiens pas d'image de la caméra.";
-  return await M.chat([{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: q || "Décris précisément ce que tu vois." }] }],
+  return await M.chat([{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } }, { type: "text", text: (q || "Décris précisément ce que tu vois.") + faceNote() }] }],
     { system: "Tu décris précisément et factuellement ce que montre l'image, en français, 90 mots maximum, sans rien inventer.", maxTokens: 320, mcp: false, tools: null });
 };
 function toggleCam() { unlockVoice(); wake(); if (cam.stream) { camClose(); H.setState("idle"); } else look(); }
 $("camSee").onclick = () => { unlockVoice(); look(); };
 $("camFlip").onclick = camFlip;
 $("camClose").onclick = () => { camClose(); H.setState("idle"); };
+
+/* ---------- Visages : reconnaissance sur l'appareil (faces.js), jamais envoyée sur internet ---------- */
+const facesOn = () => !!F && F.count() > 0 && fset().faceOn !== false && !M.effects().noMemory;
+const camTag = t => { $("camTag").textContent = t || "CAMÉRA"; };
+function drawFx(res) {
+  const cv = $("camFx"), w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  const d = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(w * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+  const x = cv.getContext("2d"); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, w, h);
+  if (!res || !res.faces) return;
+  const k = Math.max(w / res.vw, h / res.vh), ox = (w - res.vw * k) / 2, oy = (h - res.vh * k) / 2;
+  const css = getComputedStyle(document.documentElement), holo = css.getPropertyValue("--holo").trim() || "#5ff0d8", you = css.getPropertyValue("--you").trim() || "#ffc46b";
+  x.lineWidth = 2; x.font = "600 10px " + (css.getPropertyValue("--hud").trim() || "sans-serif"); x.textBaseline = "top";
+  for (const f of res.faces) {
+    const bx = ox + f.box.x * k, by = oy + f.box.y * k, bw = f.box.w * k, bh = f.box.h * k, c = Math.min(bw, bh) * .28;
+    const known = !!(f.person && f.confirmed), col = f.person ? holo : f.usable ? you : "rgba(143,184,179,.85)";
+    x.strokeStyle = col; x.beginPath();
+    for (const [px, py, sx, sy] of [[bx, by, 1, 1], [bx + bw, by, -1, 1], [bx, by + bh, 1, -1], [bx + bw, by + bh, -1, -1]]) { x.moveTo(px, py + sy * c); x.lineTo(px, py); x.lineTo(px + sx * c, py); }
+    x.stroke();
+    const label = known ? (f.person.prenom || f.person.nom || f.person.postnom) : f.person ? "…" : f.blurry ? "flou" : f.small ? "loin" : f.usable ? "inconnu" : "";
+    if (label) { const tw = x.measureText(label).width + 8, lx = Math.min(Math.max(0, bx), w - tw), ly = Math.min(h - 14, by + bh + 2); x.fillStyle = "rgba(2,6,12,.78)"; x.fillRect(lx, ly, tw, 13); x.fillStyle = col; x.fillText(label, lx + 4, ly + 2); }
+  }
+}
+function faceFail(e) {
+  faceDown = Date.now();
+  if (Date.now() - faceWarnAt > 60000) { faceWarnAt = Date.now(); toast("Reconnaissance de visages indisponible : " + ((e && e.message) || "erreur") + (navigator.onLine === false ? ". Connecte-toi une première fois pour charger le moteur." : ".")); }
+  if (F) F.scanStop();
+  drawFx(null); camTag("");
+}
+/* Lance ou arrête la lecture des visages selon la caméra, les réglages, le mode confidentiel et la visibilité de la page */
+async function faceSync() {
+  try {
+    if (!F) return;
+    $("camEnrol").hidden = !cam.stream;
+    const want = !!cam.stream && facesOn() && !document.hidden && Date.now() - faceDown > 60000;
+    if (!want) { faceTok++; if (F.scanning()) F.scanStop(); if (!cam.stream || !facesOn()) { drawFx(null); camTag(""); } return; }
+    if (F.scanning()) return;
+    const my = ++faceTok;
+    try { camTag("CHARGEMENT…"); await F.load(toast); }
+    catch (e) { if (my === faceTok) faceFail(e); return; }
+    if (my !== faceTok || !cam.stream || !facesOn()) { camTag(""); return; }
+    camTag("CAMÉRA · VISAGES"); F.scanStart(video, onFaces);
+  } catch (e) { console.warn("faceSync", e); }
+}
+function faceCard(p, title) {
+  card({ cls: "fc", title: title || "PERSONNE RECONNUE", img: p.photos[0], name: F.fullName(p), lines: [p.relation, p.tel && "Tél. " + p.tel, p.notes && (p.notes.length > 90 ? p.notes.slice(0, 88) + "…" : p.notes)].filter(Boolean), ttl: 10000 });
+}
+function announce(p, o = {}) {
+  faceCard(p); faceLast[p.id] = Date.now();
+  if (!o.quiet) { H.glitch(); if (fset().faceSay !== false) say("C'est " + F.spoken(p) + (p.relation ? ", " + p.relation : "") + ".", "joie"); }
+}
+function onFaces(res) {
+  if (res.error) { faceFail(res.error); return; }
+  faceCache = { t: Date.now(), r: res };
+  drawFx(res);
+  const now = Date.now();
+  for (const p of res.people) { const gap = now - (faceLast[p.id] || 0); faceLast[p.id] = now; if (gap > 60000) announce(p); }
+  if (res.unknown && fset().faceUnknown !== false && now - faceUnkAt > 25000 && $("sheet").hidden) {
+    faceUnkAt = now;
+    card({ cls: "unk", title: "VISAGE INCONNU", lines: ["Je ne connais pas cette personne."], ttl: 12000, btn: { label: "Enregistrer ce visage", on: () => faceEnrolFromCamera() } });
+  }
+}
+/* Lecture ponctuelle sur demande : deux lectures rapprochées, résultat gardé pour la prochaine image envoyée à l'IA */
+async function refreshFaces(force) {
+  if (!F || !cam.stream || !facesOn()) return;
+  if (!force && Date.now() - faceCache.t < 1200) return;
+  try {
+    if (!F.ready()) await Promise.race([F.load(toast), new Promise((_, no) => setTimeout(() => no(new Error("délai dépassé")), 15000))]);
+    const was = F.scanning(); if (was) F.scanStop();
+    try { const r = await F.identify(video); if (r) { faceCache = { t: Date.now(), r }; drawFx(r); } }
+    finally { if (was) faceSync(); }
+  } catch { /* sans reconnaissance : l'analyse se fait sans les noms */ }
+}
+/* Texte ajouté à la question envoyée à l'IA : seulement les noms que l'appareil a reconnus lui-même */
+function faceNote() {
+  const fc = faceCache;
+  if (!F || !cam.stream || !fc.r || Date.now() - fc.t > 5000) return "";
+  const seen = fc.r.faces.filter(f => f.person && f.confirmed);
+  if (!seen.length) return "";
+  const where = f => { const c = (f.box.x + f.box.w / 2) / fc.r.vw; return c < .38 ? "à gauche" : c > .62 ? "à droite" : "au centre"; };
+  return "\n[Reconnaissance faite par l'appareil, pas par toi : " + seen.map(f => F.spoken(f.person) + (f.person.relation ? " (" + f.person.relation + ")" : "") + " " + where(f)).join(" ; ") + ". " + (snapBlurred ? "Leurs visages sont floutés dans l'image par confidentialité. " : "") + "N'essaie jamais d'identifier quelqu'un d'après son visage.]";
+}
+async function whoReport() {
+  if (!F) return { text: "La reconnaissance de visages n'est pas disponible." };
+  if (M.effects().noMemory) return { text: "Mode confidentiel : je ne reconnais personne." };
+  if (!F.count()) return { text: "Ma base de visages est vide.", empty: true };
+  if (!(await camOpen())) return { text: "La caméra n'est pas accessible." };
+  await new Promise(r => setTimeout(r, video.videoWidth ? 300 : 1000));
+  await refreshFaces(true);
+  const r = faceCache.r;
+  if (!r || Date.now() - faceCache.t > 8000) return { text: "Je n'ai pas réussi à analyser les visages pour le moment." };
+  const people = r.people || [], n = r.faces.length;
+  let text;
+  if (people.length) {
+    text = "Je reconnais " + people.map(p => F.spoken(p) + (p.relation ? " (" + p.relation + ")" : "")).join(" et ") + ".";
+    if (r.unknown) text += " Il y a aussi " + r.unknown + " visage" + (r.unknown > 1 ? "s" : "") + " que je ne connais pas.";
+  } else if (n) text = r.faces.some(f => f.usable) ? "Je vois " + (n > 1 ? n + " visages" : "un visage") + " mais je ne reconnais personne dans ta base." : "Je vois un visage mais il est flou ou trop loin : rapproche-toi et tiens l'image stable.";
+  else text = "Je ne vois aucun visage.";
+  return { text, people };
+}
+async function whoNow() {
+  H.setState("see");
+  const r = await whoReport();
+  H.setState("idle");
+  if (r.empty) { say(r.text + " Ajoute des personnes dans l'onglet Visages."); setTimeout(() => openSheet("faces"), 1200); return; }
+  for (const p of r.people || []) announce(p, { quiet: true });
+  say(r.text, r.people && r.people.length ? "joie" : undefined);
+}
+T.hooks.whoOn = () => !!F && F.count() > 0 && fset().faceOn !== false;
+T.hooks.who = async a => {
+  if (M.effects().noMemory) return "Mode confidentiel : je ne reconnais personne.";
+  if (a && a.name) {
+    const words = M.norm(a.name).split(" ").filter(Boolean);
+    const hits = F.list().filter(p => { const hay = M.norm([p.prenom, p.nom, p.postnom].join(" ")); return words.length && words.every(w => hay.includes(w)); }).slice(0, 3);
+    if (!hits.length) return "Aucune personne enregistrée ne correspond à « " + a.name + " ».";
+    hits.forEach(p => faceCard(p, "FICHE"));
+    return hits.map(p => F.fullName(p) + (p.relation ? " — " + p.relation : "") + (p.tel ? " — téléphone " + p.tel : "") + (p.notes ? " — " + p.notes : "")).join("\n");
+  }
+  const r = await whoReport();
+  for (const p of r.people || []) announce(p, { quiet: true });
+  return r.text;
+};
+M.extras.push(({ tools }) => tools && facesOn() ? "Une base de visages privée existe sur le téléphone : pour savoir qui est devant la caméra, ou pour les informations d'une personne enregistrée, utilise l'outil who. N'identifie jamais quelqu'un d'après son visage toi-même." : "");
+
+/* Phrases comprises sur place : « qui est-ce ? », « enregistre ce visage », « ouvre la base de visages » */
+function faceCommand(q) {
+  if (!F) return null;
+  const n = M.norm(q);
+  if (/\b(ouvre|montre|affiche|liste|va dans)\b.*\b(base de visages|visages enregistres|mes visages|les visages|personnes enregistrees)\b/.test(n)) return () => { say("Voici ta base de visages."); openSheet("faces"); };
+  if (/\b(enregistre|enregistrer|ajoute|ajouter|memorise|memoriser|sauvegarde)\b.{0,25}\b(ce visage|son visage|le visage|cette personne|sa tete)\b/.test(n)) return () => { unlockVoice(); faceEnrolFromCamera(); };
+  if (/\b(qui est ce|qui c est|c est qui|qui est (cette personne|devant|derriere|a cote|la devant)|qui se trouve devant|tu (me |le |la |les )?reconnais|reconnais (moi|le|la|les|cette personne|ces personnes)|identifie (cette personne|les personnes))\b/.test(n)) return () => { unlockVoice(); wake(); whoNow(); };
+  return faceLookup(n);
+}
+/* « Donne-moi les infos d'Alice », « quel est le numéro de Brigitte », « qui est Alice » : la fiche est lue sur place, sans rien envoyer à l'IA */
+const FSTOP = new Set("donne dis montre affiche moi les le la l de d du sur mon ma mes un une quel quelle est que sais tu parle qui c mnelia mnlia s il te plait stp peux pouvez vous me qu ce info infos information informations fiche contact adresse details detail numero telephone tel".split(" "));
+function faceLookup(n) {
+  if (!F.count() || !/\b(qui est|c est qui|infos?|informations?|fiche|numero|telephone|tel|contact|adresse|details?|que sais tu|parle moi)\b/.test(n)) return null;
+  const left = n.split(" ").filter(w => w && !FSTOP.has(w));
+  if (!left.length) return null;
+  const p = F.list().find(x => { const names = M.norm([x.prenom, x.nom, x.postnom].join(" ")).split(" "); return left.every(w => names.includes(w)); });
+  return p ? () => {
+    faceCard(p, "FICHE");
+    say(F.spoken(p) + (p.relation ? ", " + p.relation : "") + "." + (p.tel ? " Téléphone : " + p.tel + "." : "") + (p.notes ? " " + p.notes : ""));
+  } : null;
+}
+
+/* Onglet Visages : fiches des personnes */
+let pending = [], editing = null;
+const FACE_HINT = "Une photo nette, de face, avec un seul visage. Ajoute 2 ou 3 photos différentes pour mieux la reconnaître.";
+function renderPending() {
+  $("fPhotos").replaceChildren(...pending.map((p, i) => {
+    const x = el("button", { type: "button", textContent: "×" }); x.setAttribute("aria-label", "Retirer cette photo");
+    x.onclick = () => { pending.splice(i, 1); renderPending(); };
+    return el("div", { className: "ph" }, el("img", { src: p.thumb, alt: "" }), x);
+  }));
+}
+function resetFaceForm() {
+  editing = null; pending = []; $("faceForm").reset(); $("fId").value = "";
+  $("faceSummary").textContent = "Ajouter une personne"; $("fMsg").textContent = FACE_HINT; renderPending();
+}
+function editFace(p) {
+  resetFaceForm(); editing = p; $("fId").value = p.id;
+  $("fNom").value = p.nom; $("fPostnom").value = p.postnom; $("fPrenom").value = p.prenom; $("fRel").value = p.relation; $("fTel").value = p.tel; $("fNotes").value = p.notes;
+  pending = p.photos.map((t, i) => ({ thumb: t, descriptor: p.descriptors[i] })); renderPending();
+  $("faceSummary").textContent = "Modifier « " + F.fullName(p) + " »"; $("faceNew").open = true; $("fNom").focus();
+}
+/* Ajoute une photo analysée à la fiche en cours ; renvoie un avertissement éventuel */
+function addPending(face) {
+  let note = "";
+  const m = F.match(face.descriptor);
+  if (m && m.person && (!editing || m.person.id !== editing.id)) note = "Attention : ce visage ressemble à « " + F.fullName(m.person) + " », déjà enregistré(e).";
+  else if (pending.length && Math.min(...pending.map(p => F.dist(p.descriptor, face.descriptor))) > .7) note = "Attention : cette photo ne ressemble pas aux autres. Une fiche, une seule personne.";
+  pending.push({ thumb: face.thumb, descriptor: face.descriptor }); renderPending();
+  return note;
+}
+function renderFaces() {
+  if (!F) return;
+  const l = F.list();
+  $("faceList").replaceChildren(...(l.length ? l.map(p => {
+    const ed = el("button", { type: "button", textContent: "Modifier" }), del = el("button", { type: "button", className: "danger", textContent: "Supprimer" });
+    ed.onclick = () => editFace(p);
+    del.onclick = async () => { if (confirm("Supprimer " + F.fullName(p) + " et ses photos de ce téléphone ?")) { await F.remove(p.id); toast("Supprimé."); } };
+    return el("li", {}, el("div", { className: "top" }, el("div", { className: "fl" }, el("img", { className: "fthumb", src: p.photos[0], alt: "" }), el("span", { className: "name", textContent: F.fullName(p) }))),
+      p.relation || p.tel || p.notes ? el("div", { className: "desc", textContent: [p.relation, p.tel, p.notes].filter(Boolean).join(" · ") }) : null,
+      el("div", { className: "acts" }, el("span", { className: "badge", textContent: p.photos.length + " photo" + (p.photos.length > 1 ? "s" : "") }), ed, del));
+  }) : [el("li", {}, el("div", { className: "desc", textContent: "Aucune personne enregistrée. Ajoute-en une ci-dessus, ou ouvre la caméra et touche « Enregistrer ce visage »." }))]));
+  $("faceInfo").textContent = F.broken() ? "Le stockage du navigateur est indisponible : impossible de garder des visages." : l.length + " personne" + (l.length > 1 ? "s" : "") + " enregistrée" + (l.length > 1 ? "s" : "") + " sur ce téléphone. Rien n'est envoyé sur internet.";
+  $("faceClear").hidden = !l.length;
+}
+/* Capture le visage de la caméra et l'ajoute à la fiche en cours (ouverte si besoin) */
+async function faceEnrolFromCamera() {
+  if (!F) return;
+  if (!(await camOpen())) return;
+  await new Promise(r => setTimeout(r, video.videoWidth ? 200 : 900));
+  toast("Je regarde le visage… reste de face, bien éclairé.");
+  let r;
+  try { await F.load(toast); r = await F.enrol(video); } catch (e) { faceFail(e); return; }
+  if (!r.ok) { toast(F.why(r.why)); return; }
+  if (!$("faceNew").open) resetFaceForm();
+  $("faceNew").open = true;
+  const note = addPending(r.face);
+  $("fMsg").textContent = "Visage capturé. " + note;
+  openSheet("faces");
+  say("Visage capturé. Ajoute son nom, puis enregistre.");
+}
 
 /* ---------- Surveillance (protocoles à caméra) ---------- */
 const W = { timer: 0, every: 0, prev: null, lastAI: 0, busy: false, lastText: "", cv: null };
@@ -494,7 +729,7 @@ if ("serviceWorker" in navigator) {
 async function forceUpdate() {
   toast("Mise à jour…");
   try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } catch {}
-  try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch {}
+  try { const ks = await caches.keys(); await Promise.all(ks.filter(k => !k.startsWith("mnlia-vendor")).map(k => caches.delete(k))); } catch {}   /* le moteur de visages (8 Mo) reste en mémoire */
   location.reload();
 }
 
@@ -506,6 +741,7 @@ function selectTab(t) {
   document.querySelectorAll(".sheetBody>section").forEach(s => { s.hidden = s.id !== "tab-" + t; });
   if (t === "system") renderReminders();
   if (t === "screens") renderScreens();
+  if (t === "faces") renderFaces();
 }
 $("menuBtn").onclick = () => openSheet("brain");
 $("sheetClose").onclick = closeSheet;
@@ -789,10 +1025,11 @@ const ms = t0 => Math.round(performance.now() - t0) + " ms";
     catch (e) { done = true; diag(e && e.name === "NotAllowedError" ? "Micro refusé : autorise-le dans les réglages du navigateur." : "Micro indisponible."); }
   };
   const KEYS = ["groqKey", "elKey", "tavilyKey"];
-  $("bkOut").onclick = () => {
+  $("bkOut").onclick = async () => {
     const o = {};
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^(mnlia\.|nova-)/.test(k) && k !== "mnlia.models") o[k] = localStorage.getItem(k); }
     if (!$("bkKeys").checked && o["mnlia.settings"]) { try { const s = JSON.parse(o["mnlia.settings"]); KEYS.forEach(k => delete s[k]); o["mnlia.settings"] = JSON.stringify(s); } catch {} }
+    if (F && $("bkFaces").checked) { await F.init(); if (F.count()) o["mnlia.faces"] = JSON.stringify(F.exportAll()); }
     const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify({ mnlia: 3, saved: new Date().toISOString(), data: o }, null, 1)], { type: "application/json" })), download: "mnlia-sauvegarde-" + new Date().toISOString().slice(0, 10) + ".json" });
     document.body.append(a); a.click(); a.remove(); toast("Sauvegarde exportée.");
   };
@@ -804,6 +1041,7 @@ const ms = t0 => Math.round(performance.now() - t0) + " ms";
       const mine = (() => { try { return JSON.parse(localStorage.getItem("mnlia.settings") || "{}"); } catch { return {}; } })();
       for (const [k, v] of Object.entries(d)) {
         if (!/^(mnlia\.|nova-)/.test(k) || typeof v !== "string") continue;
+        if (k === "mnlia.faces") { if (F) { try { n += await F.importAll(JSON.parse(v)); } catch {} } continue; }
         let val = v;
         if (k === "mnlia.settings") { try { const s = JSON.parse(v); KEYS.forEach(x => { if (!s[x] && mine[x]) s[x] = mine[x]; }); val = JSON.stringify(s); } catch {} }
         localStorage.setItem(k, val); n++;
@@ -814,6 +1052,51 @@ const ms = t0 => Math.round(performance.now() - t0) + " ms";
   };
   $("convoClear").onclick = () => { if (confirm("Effacer la conversation en cours et son résumé ? (La mémoire reste.)")) { history.length = 0; M.convo.clear(); toast("Conversation effacée."); } };
 }
+
+/* Visages : branchement de l'onglet (après la définition de bindChk) */
+if (F) {
+  $("camEnrol").onclick = faceEnrolFromCamera;
+  bindChk("faceOn", "faceOn"); bindChk("faceSay", "faceSay"); bindChk("faceUnknown", "faceUnknown"); bindChk("faceBlur", "faceBlur");
+  $("faceStrict").value = M.settings.get().faceStrict || "normal"; $("faceStrict").onchange = e => M.settings.set({ faceStrict: e.target.value });
+  $("fPick").onclick = () => $("fFile").click();
+  $("fSnap").onclick = () => { closeSheet(); faceEnrolFromCamera(); };
+  $("fFile").onchange = async e => {
+    const files = [...e.target.files]; e.target.value = "";
+    if (!files.length) return;
+    const msgs = []; let added = 0;
+    $("fPick").disabled = $("fSnap").disabled = true;
+    try {
+      await F.load(m => { $("fMsg").textContent = m; });
+      for (let i = 0; i < files.length; i++) {
+        if (pending.length >= F.limits.maxPhotos) { msgs.push("Maximum " + F.limits.maxPhotos + " photos par personne."); break; }
+        $("fMsg").textContent = "Analyse de la photo " + (i + 1) + " sur " + files.length + "…";
+        try {
+          const r = await F.enrol(await F.toCanvas(files[i]));
+          if (r.ok) { const n = addPending(r.face); added++; if (n) msgs.push(n); }
+          else msgs.push((files.length > 1 ? "Photo " + (i + 1) + " : " : "") + F.why(r.why));
+        } catch { msgs.push("Photo " + (i + 1) + " : image illisible."); }
+      }
+    } catch { msgs.push("Le moteur de visages n'a pas pu démarrer" + (navigator.onLine === false ? " : connecte-toi une première fois à internet pour le charger." : ".")); }
+    $("fPick").disabled = $("fSnap").disabled = false;
+    $("fMsg").textContent = (added ? added + " visage" + (added > 1 ? "s" : "") + " ajouté" + (added > 1 ? "s" : "") + ". " : "") + msgs.join(" ");
+  };
+  $("faceForm").onsubmit = async e => {
+    e.preventDefault();
+    const info = { nom: $("fNom").value, postnom: $("fPostnom").value, prenom: $("fPrenom").value, relation: $("fRel").value, tel: $("fTel").value, notes: $("fNotes").value };
+    if (!info.nom.trim() && !info.prenom.trim() && !info.postnom.trim()) return toast("Indique au moins un nom, un post-nom ou un prénom.");
+    if (!pending.length) return toast("Ajoute au moins une photo nette du visage.");
+    try {
+      const p = await F.save({ ...info, id: editing && editing.id, created: editing && editing.created, photos: pending.map(x => x.thumb), descriptors: pending.map(x => x.descriptor) });
+      toast("Enregistré : " + F.fullName(p) + ".");
+      resetFaceForm(); $("faceNew").open = false;
+    } catch (err) { toast(err.message === "max" ? "Base pleine : supprime une personne d'abord." : "Impossible d'enregistrer : le stockage du navigateur est indisponible."); }
+  };
+  $("fCancel").onclick = () => { resetFaceForm(); $("faceNew").open = false; };
+  $("faceClear").onclick = async () => { if (F.count() && confirm("Effacer tous les visages et leurs informations de ce téléphone ? C'est définitif.")) { await F.clear(); toast("Base de visages effacée."); } };
+  F.onChange(() => { renderFaces(); faceSync(); });
+  resetFaceForm();
+  F.init().then(() => { renderFaces(); faceSync(); });
+} else { document.querySelector('.tabs [data-tab="faces"]').hidden = true; $("camEnrol").hidden = true; }
 
 /* ---------- Démarrage ---------- */
 selectTab("brain"); renderProtocols(); renderMemory(); renderConnectors(); renderReminders(); applyEffects();

@@ -54,7 +54,7 @@ body.nored #mic[aria-pressed=true]{background:rgba(159,232,255,.25)}
 #camVideo{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;background:#031017}
 #cam::after{content:"";position:absolute;left:0;right:0;top:0;height:30%;background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--holo) 28%,transparent),transparent);animation:sweep 2.6s linear infinite;pointer-events:none}
 #camTag{position:absolute;left:6px;top:6px;font:600 10px/1 var(--hud);letter-spacing:.12em;padding:4px 6px;background:rgba(2,6,12,.75);color:var(--holo)}
-.camBar{display:flex}
+.camBar{display:flex;flex-wrap:wrap}
 .camBar button{flex:1;min-height:40px;padding:0 2px;font-size:11px;border-radius:0;border-width:1px 0 0 0}
 .camBar button+button{border-left-width:1px}
 @keyframes sweep{from{transform:translateY(-100%)}to{transform:translateY(340%)}}
@@ -217,3 +217,20 @@ details>label{padding-top:2px}
 .plc-b{position:absolute;left:50%;top:calc(max(14px,env(safe-area-inset-top,0px)) + 6px);transform:translateX(-50%);display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100% - 32px);padding:8px 8px 8px 14px;background:rgba(5,20,27,.95);border:1px solid var(--holo);border-radius:3px;font-size:14px}
 #plcGhost{position:absolute;box-sizing:border-box;border:2px dashed var(--holo);background:color-mix(in srgb,var(--holo) 12%,transparent);pointer-events:none}
 @media (prefers-reduced-motion:reduce){.pn{animation:none}.pn.done{animation:none}}
+
+/* visages */
+#camFx{position:absolute;left:0;top:0;width:100%;aspect-ratio:3/4;pointer-events:none}
+.camBar #camEnrol{flex:1 1 100%;border-width:1px 0 0 0;min-height:38px}
+.fphotos{display:flex;gap:10px;flex-wrap:wrap}
+.fphotos:empty{display:none}
+.fphotos .ph{position:relative;width:64px;height:64px}
+.fphotos img{display:block;width:64px;height:64px;object-fit:cover;border:1px solid var(--edge);border-radius:3px}
+.fphotos .ph button{position:absolute;right:-7px;top:-7px;min-height:0;width:26px;height:26px;padding:0;border-radius:50%;font-size:16px;line-height:1}
+.fthumb{width:48px;height:48px;flex:none;object-fit:cover;border:1px solid var(--holo);border-radius:50%}
+.list .top .fl{display:flex;align-items:center;gap:10px;min-width:0}
+.hcard.fc .fr{display:flex;gap:9px;align-items:center;margin-top:6px}
+.hcard.fc .cimg{width:44px;height:44px;flex:none;object-fit:cover;border:1px solid var(--holo);border-radius:50%}
+.hcard.fc .ftx{min-width:0}
+.hcard.fc .cn{font:600 14px/1.2 var(--hud);color:var(--fg);overflow-wrap:anywhere;text-shadow:0 0 12px color-mix(in srgb,var(--holo) 55%,transparent)}
+.hcard.unk .ct{color:var(--you)}
+.hcard .cbtn{pointer-events:auto;width:100%;min-height:38px;margin-top:8px;font-size:12px;padding:0 6px}

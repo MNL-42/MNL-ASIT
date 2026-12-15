@@ -191,6 +191,7 @@ function defs() {
   d.push(fn("forget", "Oublie un souvenir.", { text: str("Mots du souvenir à oublier") }, ["text"]));
   d.push(fn("protocol", "Active ou désactive un protocole de la liste.", { name: str("Nom exact"), on: { type: "boolean" } }, ["name", "on"]));
   d.push(fn("look", "Regarde avec la caméra et décris ce qu'elle voit.", { question: str("Ce qu'il faut chercher (facultatif)") }));
+  if (hooks.whoOn && hooks.whoOn()) d.push(fn("who", "Dit qui est devant la caméra d'après la base de visages privée de l'utilisateur (la reconnaissance est faite sur le téléphone), ou donne les informations enregistrées sur une personne que l'utilisateur nomme. N'identifie jamais quelqu'un d'après son visage toi-même.", { name: str("Nom ou prénom d'une personne enregistrée (facultatif ; sans nom, regarde la caméra)") }));
   d.push(fn("screen", "Gère les écrans flottants (widgets) affichés sur l'écran du téléphone : ajouter, déplacer, modifier, agrandir, retirer, lister. À utiliser dès que l'utilisateur demande d'afficher quelque chose à l'écran ou à un endroit.", {
     action: { type: "string", enum: ["add", "move", "update", "resize", "remove", "clear", "list"], description: "add par défaut" },
     kind: { type: "string", enum: ["clock", "weather", "note", "list", "timer", "stopwatch", "text", "search", "wiki", "reminders", "protocols", "status"], description: "clock=heure, weather=météo, note=note modifiable, list=liste à cocher, timer=minuteur, stopwatch=chronomètre, text=texte libre que TU rédiges (recette, résumé, consignes…), search=résultats web d'une requête, wiki=Wikipédia, reminders=rappels, protocols=protocoles, status=batterie et système" },
@@ -207,7 +208,7 @@ function defs() {
   if (M.connectors.list().some(c => c.type !== "mcp")) d.push(fn("send", "Envoie un message par un connecteur.", { to: str("Nom exact du connecteur"), text: str("Message") }, ["to", "text"]));
   return d;
 }
-const LABELS = { web_search: "Je cherche sur internet…", weather: "Je regarde la météo…", wiki: "Je consulte Wikipédia…", calc: "Je calcule…", now: "Je vérifie l'heure…", remind: "Je programme le rappel…", remember: "Je retiens ça…", forget: "J'oublie ça…", protocol: "Je règle les protocoles…", look: "Je regarde…", screen: "Je règle l'écran…", send: "J'envoie le message…" };
+const LABELS = { web_search: "Je cherche sur internet…", weather: "Je regarde la météo…", wiki: "Je consulte Wikipédia…", calc: "Je calcule…", now: "Je vérifie l'heure…", remind: "Je programme le rappel…", remember: "Je retiens ça…", forget: "J'oublie ça…", protocol: "Je règle les protocoles…", look: "Je regarde…", screen: "Je règle l'écran…", who: "Je regarde qui est là…", send: "J'envoie le message…" };
 
 async function run(name, a) {
   a = a || {};
@@ -234,6 +235,10 @@ async function run(name, a) {
     case "screen": {
       if (!hooks.screen) throw new Error("écrans indisponibles");
       return await hooks.screen(a);
+    }
+    case "who": {
+      if (!hooks.who) throw new Error("visages indisponibles");
+      return await hooks.who(a);
     }
     case "send": return "Message " + (await M.sendByName(a.to, a.text)) + " via " + a.to + ".";
     default: throw new Error("outil inconnu : " + name);

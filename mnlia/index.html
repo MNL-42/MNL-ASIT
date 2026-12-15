@@ -40,11 +40,13 @@
 
   <div id="cam" hidden>
     <video id="camVideo" playsinline muted autoplay></video>
+    <canvas id="camFx" aria-hidden="true"></canvas>
     <span id="camTag">CAMÉRA</span>
     <div class="camBar">
       <button id="camSee" type="button">Voir</button>
       <button id="camFlip" type="button">Tourner</button>
       <button id="camClose" type="button">Fermer</button>
+      <button id="camEnrol" type="button">Enregistrer ce visage</button>
     </div>
   </div>
 
@@ -86,6 +88,7 @@
         <button role="tab" data-tab="brain" aria-selected="true">Cerveau</button>
         <button role="tab" data-tab="voice" aria-selected="false">Voix</button>
         <button role="tab" data-tab="screens" aria-selected="false">Écrans</button>
+        <button role="tab" data-tab="faces" aria-selected="false">Visages</button>
         <button role="tab" data-tab="protocols" aria-selected="false">Protocoles</button>
         <button role="tab" data-tab="memory" aria-selected="false">Mémoire</button>
         <button role="tab" data-tab="connectors" aria-selected="false">Connecteurs</button>
@@ -190,6 +193,40 @@
         <p class="hint">Les écrans gardent leur place quand tu rouvres MNLIA. La météo, la recherche et Wikipédia s'actualisent avec le bouton rond de leur barre de titre.</p>
       </section>
 
+      <section id="tab-faces" role="tabpanel" hidden>
+        <p class="hint">Enregistre ici les personnes que MNLIA doit reconnaître à la caméra : une photo nette de face, puis leurs informations. Tout reste sur ce téléphone, rien n'est envoyé sur internet. N'enregistre que des personnes qui sont d'accord, et garde leurs informations privées.</p>
+        <div class="checks"><label><input type="checkbox" id="faceOn"> Reconnaître les visages enregistrés quand la caméra est ouverte</label></div>
+        <div class="checks"><label><input type="checkbox" id="faceSay"> Annoncer à voix haute la personne reconnue</label></div>
+        <div class="checks"><label><input type="checkbox" id="faceUnknown"> Me proposer d'enregistrer un visage inconnu</label></div>
+        <div class="checks"><label><input type="checkbox" id="faceBlur"> Flouter les personnes reconnues dans les images envoyées à l'IA</label></div>
+        <label for="faceStrict">Prudence de la reconnaissance
+          <select id="faceStrict"><option value="strict">Très prudente (rate plus, se trompe moins)</option><option value="normal">Normale</option><option value="loose">Souple (reconnaît plus, se trompe plus)</option></select>
+        </label>
+        <details id="faceNew">
+          <summary id="faceSummary">Ajouter une personne</summary>
+          <form id="faceForm" class="stack">
+            <input type="hidden" id="fId">
+            <div id="fPhotos" class="fphotos"></div>
+            <div class="row">
+              <button id="fPick" type="button">Choisir des photos</button>
+              <button id="fSnap" type="button">Photo avec la caméra</button>
+              <input id="fFile" type="file" accept="image/*" multiple hidden>
+            </div>
+            <p class="hint" id="fMsg" role="status">Une photo nette, de face, avec un seul visage. Ajoute 2 ou 3 photos différentes pour mieux la reconnaître.</p>
+            <label for="fNom">Nom <input id="fNom" maxlength="60" autocomplete="off"></label>
+            <label for="fPostnom">Post-nom <input id="fPostnom" maxlength="60" autocomplete="off"></label>
+            <label for="fPrenom">Prénom <input id="fPrenom" maxlength="60" autocomplete="off"></label>
+            <label for="fRel">Lien avec toi <input id="fRel" maxlength="40" placeholder="Ex. : frère, collègue, voisine" autocomplete="off"></label>
+            <label for="fTel">Téléphone <input id="fTel" maxlength="30" inputmode="tel" autocomplete="off"></label>
+            <label for="fNotes">Autres informations <textarea id="fNotes" rows="3" maxlength="600" placeholder="Profession, adresse, anniversaire…"></textarea></label>
+            <div class="row"><button id="fSave" type="submit">Enregistrer</button><button id="fCancel" type="button">Annuler</button></div>
+          </form>
+        </details>
+        <ul id="faceList" class="list"></ul>
+        <p class="hint" id="faceInfo"></p>
+        <button id="faceClear" type="button" class="danger">Effacer tous les visages</button>
+      </section>
+
       <section id="tab-protocols" role="tabpanel" hidden>
         <p class="hint">Active-les en parlant : « active le mur de Jéricho », « mets-toi en mode nuit », « protège la maison », « sois plus brève », « mains libres ». Dis « désactive … » ou « reviens à la normale » pour arrêter.</p>
         <ul id="protoList" class="list"></ul>
@@ -284,6 +321,7 @@
         <ul id="remList" class="list"></ul>
         <h3>Sauvegarde</h3>
         <div class="checks"><label><input type="checkbox" id="bkKeys"> Inclure mes clés dans le fichier</label></div>
+        <div class="checks"><label><input type="checkbox" id="bkFaces"> Inclure les visages et leurs informations (données personnelles)</label></div>
         <div class="row">
           <button id="bkOut" type="button">Exporter</button>
           <button id="bkIn" type="button">Importer</button>
@@ -302,6 +340,7 @@
 <script src="ear.js"></script>
 <script src="holo.js"></script>
 <script src="panels.js"></script>
+<script src="faces.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

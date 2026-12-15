@@ -65,6 +65,19 @@ Demande-les à voix haute ou par écrit, comme n'importe quelle commande ; MNLIA
 - Protocole **Tableau de bord** : affiche l'heure, la météo et tes rappels ; le désactiver les referme.
 - Maximum dix écrans à la fois. Le minuteur sonne si l'appli reste ouverte.
 
+## Visages (base de personnes)
+
+Onglet **Visages** : tu enregistres des personnes (une à trois photos nettes de face, puis nom, post-nom, prénom, lien avec toi, téléphone, notes). Quand la caméra est ouverte et qu'une personne enregistrée apparaît, MNLIA affiche sa carte (photo, nom, informations) et peut l'annoncer à voix haute.
+
+- **Tout reste sur le téléphone** : photos réduites et empreintes numériques des visages dans la base IndexedDB du navigateur. Le moteur de reconnaissance (face-api, licence MIT, dossier `vendor/faceapi/`) tourne dans le téléphone ; il se télécharge une seule fois (environ 8 Mo) à la première utilisation, puis marche hors ligne. Rien n'est envoyé sur internet.
+- **Seules les personnes enregistrées sont reconnues.** Un visage inconnu est signalé « inconnu » avec un bouton **Enregistrer ce visage** ; MNLIA n'enregistre jamais un visage toute seule. N'enregistre que des personnes qui sont d'accord et garde leurs informations privées.
+- **L'IA (Groq) ne reconnaît personne.** Quand tu lui montres une image, les personnes reconnues par le téléphone sont **floutées** dans l'image (réglable) et seul leur prénom, leur nom et leur lien sont ajoutés au texte de la question. Téléphone et notes ne partent vers l'IA que si tu l'interroges sur une personne par son nom et qu'elle consulte sa fiche ; « donne-moi les infos de… » est lu sur place, sans rien envoyer.
+- **Précision** : elle n'est jamais certaine. Plus les photos d'inscription sont nettes et variées, mieux ça marche. Une reconnaissance demande deux lectures concordantes, et le réglage « prudence » (très prudente, normale, souple) change le seuil.
+- **Photos refusées** à l'inscription : floues, visage trop petit, de profil, plusieurs visages, aucun visage. Un avertissement s'affiche si le visage ressemble à quelqu'un déjà enregistré.
+- **Mode confidentiel** : la lecture des visages s'arrête.
+- **Commandes** : « qui est-ce ? », « tu me reconnais ? », « enregistre ce visage », « ouvre la base de visages », « donne-moi les infos de Brigitte », « quel est le numéro d'Alice ? » (comprises sur place). Le cerveau a aussi l'outil `who`.
+- **Sauvegarde** : les visages ne sont dans le fichier que si tu coches « Inclure les visages ». « Effacer tous les visages » vide la base.
+
 ## Protocoles
 
 Un protocole = une consigne pour MNLIA, une phrase d'activation et des effets. Dix-neuf sont fournis ; ils se modifient dans l'onglet **Protocoles** (couleur, alias, effets, horaire) et tu peux en créer d'autres.
@@ -126,6 +139,7 @@ Pour envoyer quelque chose, dis par exemple : « envoie-moi un message sur Teleg
 - `mind.js` : API Groq, boucle d'agent, modèles, mémoire, protocoles, connecteurs.
 - `tools.js` : outils du cerveau (internet, météo, Wikipédia, calcul, rappels, écrans…).
 - `panels.js` : écrans flottants (widgets) et leurs commandes en français.
+- `faces.js` : base de personnes et reconnaissance des visages sur l'appareil ; `vendor/faceapi/` : moteur et modèles (MIT).
 - `app.js` : conversation, caméra, surveillance, cartes, réglages.
 - `sw.js`, `manifest.webmanifest`, `icons/` : PWA.
 
